@@ -160,6 +160,14 @@ elif [ -f local.properties ]; then
     [ -d "$SDK_DIR" ] || SDK_DIR=""
 fi
 if [ -z "$SDK_DIR" ]; then
+    # Windows Git Bash: LOCALAPPDATA is the reliable SDK parent
+    # (the Windows username may contain spaces, so never guess it).
+    if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null 2>&1; then
+        CANDIDATE="$(cygpath -u "$LOCALAPPDATA")/Android/Sdk"
+        [ -d "$CANDIDATE" ] && SDK_DIR="$CANDIDATE"
+    fi
+fi
+if [ -z "$SDK_DIR" ]; then
     for CANDIDATE in \
         "$HOME/Android/Sdk" \
         "$HOME/Library/Android/sdk" \
@@ -170,14 +178,26 @@ if [ -z "$SDK_DIR" ]; then
     done
 fi
 [ -n "$SDK_DIR" ] || die "Android SDK not found.
-Install it (Android Studio > SDK Manager, platform 35), then either
-set ANDROID_HOME or create local.properties with: sdk.dir=/path/to/Android/Sdk"
+Windows: double-click setup-windows.bat in this folder (installs
+JDK 17, GitHub CLI and the SDK), then re-run ./release.sh
+Otherwise install it (Android Studio > SDK Manager, platform 35),
+then either set ANDROID_HOME or create local.properties with:
+sdk.dir=/path/to/Android/Sdk"
+# Gradle (Java) on Windows cannot parse a sdk.dir with single
+# backslashes (C:\Users\... -> "filename syntax is incorrect"),
+# so always (re)write sdk.dir with forward slashes. This also
+# repairs a broken local.properties left by an older run.
+if command -v cygpath >/dev/null 2>&1; then
+    SDK_DIR="$(cygpath -m "$SDK_DIR")"
+fi
 export ANDROID_HOME="$SDK_DIR"
 export ANDROID_SDK_ROOT="$SDK_DIR"
-if [ ! -f local.properties ]; then
-    printf 'sdk.dir=%s\n' "$SDK_DIR" > local.properties
-    echo "Created local.properties (sdk.dir=$SDK_DIR) - it is gitignored."
+if [ -f local.properties ]; then
+    grep -v '^sdk\.dir=' local.properties > local.properties.tmp || true
+    mv local.properties.tmp local.properties
 fi
+printf 'sdk.dir=%s\n' "$SDK_DIR" >> local.properties
+echo "local.properties sdk.dir=$SDK_DIR (gitignored)"
 
 # ---------- preflight: Gradle ----------
 GRADLE_CMD=""
