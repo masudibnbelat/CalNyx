@@ -199,6 +199,39 @@ fi
 printf 'sdk.dir=%s\n' "$SDK_DIR" >> local.properties
 echo "local.properties sdk.dir=$SDK_DIR (gitignored)"
 
+# Accept SDK licences and install the platform/build-tools this
+# project needs, if they are missing. Without this the build dies
+# with "licences have not been accepted" (build-tools;34.0.0).
+SDKMANAGER=""
+for CANDIDATE in \
+    "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager.bat" \
+    "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
+    "$SDK_DIR/tools/bin/sdkmanager.bat" \
+    "$SDK_DIR/tools/bin/sdkmanager"; do
+    if [ -f "$CANDIDATE" ]; then SDKMANAGER="$CANDIDATE"; break; fi
+done
+if [ -z "$SDKMANAGER" ] && command -v sdkmanager >/dev/null 2>&1; then
+    SDKMANAGER="$(command -v sdkmanager)"
+fi
+if [ ! -d "$SDK_DIR/build-tools/35.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-35" ] || [ ! -f "$SDK_DIR/licenses/android-sdk-license" ]; then
+    if [ -n "$SDKMANAGER" ]; then
+        say "Accepting Android SDK licences + installing platform 35 / build-tools 35 (one time)..."
+        if [[ "$SDKMANAGER" == *.bat ]] && command -v cygpath >/dev/null 2>&1; then
+            WIN_SDKMANAGER="$(cygpath -w "$SDKMANAGER")"
+            WIN_SDK="$(cygpath -w "$SDK_DIR")"
+            yes | cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" --licenses" >/dev/null 2>&1 || true
+            cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" \"platform-tools\" \"platforms;android-35\" \"build-tools;35.0.0\"" \
+                || warn "SDK package install reported a problem - the build below will show if it matters."
+        else
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" \
+                || warn "SDK package install reported a problem - the build below will show if it matters."
+        fi
+    else
+        warn "sdkmanager not found in $SDK_DIR - if the build fails on SDK licences, double-click setup-windows.bat in this folder, then re-run ./release.sh"
+    fi
+fi
+
 # ---------- preflight: Gradle ----------
 GRADLE_CMD=""
 if [ -x ./gradlew ]; then

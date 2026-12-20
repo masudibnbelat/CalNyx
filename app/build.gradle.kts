@@ -39,6 +39,7 @@ val appVersionCode: Int = gitText("rev-list", "--count", "HEAD").toIntOrNull() ?
 android {
     namespace = "com.calnyx.app"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.calnyx.app"
