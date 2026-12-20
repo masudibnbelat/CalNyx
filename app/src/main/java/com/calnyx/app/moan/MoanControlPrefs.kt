@@ -60,16 +60,29 @@ object MoanControlPrefs {
         prefs(context).edit().putBoolean(KEY_BALL_TUCKED, tucked).apply()
     }
 
-    // Screen Orientation mode: "up" (0 deg), "down" (180 deg),
-    // "auto". This only mirrors what was last set in the app;
-    // the real setting lives in the phone's system settings
+    // Screen Orientation mode: "up" (0 deg), "down" (180 deg)
+    // or "normal". The old "auto" mode was removed (user
+    // request) - a previously saved "auto" (or anything unknown)
+    // now reads back as "normal", so the Hardcore page and the
+    // ball always show one of the three real modes selected.
+    // This only mirrors what was last set in the app; the real
+    // setting lives in the phone's system settings
     // (ACCELEROMETER_ROTATION / USER_ROTATION), so it survives
     // closing the app and reboot, until changed again.
     fun getOrientationMode(context: Context): String =
-        prefs(context).getString(KEY_ORIENTATION, "auto") ?: "auto"
+        when (prefs(context).getString(KEY_ORIENTATION, "normal")) {
+            "up" -> "up"
+            "down" -> "down"
+            else -> "normal"
+        }
 
     fun setOrientationMode(context: Context, mode: String) {
-        prefs(context).edit().putString(KEY_ORIENTATION, mode).apply()
+        val safeMode = when (mode) {
+            "up" -> "up"
+            "down" -> "down"
+            else -> "normal"
+        }
+        prefs(context).edit().putString(KEY_ORIENTATION, safeMode).apply()
     }
 
     // Flashlight: on until the user turns it off by hand.

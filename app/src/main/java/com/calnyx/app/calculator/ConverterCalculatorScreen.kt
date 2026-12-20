@@ -104,7 +104,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.max
 
 // One unit. For every linear category, toBase is "how many base units
 // is ONE of this unit" (Length base = metre, Weight base = gram,
@@ -449,22 +448,11 @@ fun ConverterCalculatorScreen(
     val parsed = input.toDoubleOrNull()
     val result = parsed?.let { convertValue(it, category, fromUnit, toUnit) }
 
-    // The result number visibly counts to its new value on every
-    // change, then snaps to the exact Double at rest (no float drift).
-    // Huge results (>= 1e12) skip the ticker and show instantly.
-    val animatedResult by animateFloatAsState(
-        targetValue = if (result != null && abs(result) < 1e12) result.toFloat() else 0f,
-        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
-        label = "resultTicker"
-    )
+    // No counting/spin animation: the exact result shows
+    // instantly on every change (user request).
     val resultDisplayText = when {
         result == null -> "—"
-        abs(result) >= 1e12 -> formatConverted(result) + " " + toUnit.symbol
-        else -> {
-            val animatedValue = animatedResult.toDouble()
-            val settled = abs(animatedValue - result) <= max(1e-6, abs(result) * 1e-5)
-            formatConverted(if (settled) result else animatedValue) + " " + toUnit.symbol
-        }
+        else -> formatConverted(result) + " " + toUnit.symbol
     }
 
     // Blinking caret next to the input value

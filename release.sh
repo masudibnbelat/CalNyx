@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# CalNyx one-command build + push + GitHub release.
+#
+# Usage (from the project folder, e.g. VS Code terminal):
+#   ./release.sh                    # auto patch bump: v3.4.2 -> v3.4.3
+#   ./release.sh --minor            # v3.4.2 -> v3.5.0
+#   ./release.sh --major            # v3.4.2 -> v4.0.0
+#   ./release.sh v3.5.0             # exact version
+#   ./release.sh v3.5.0 "Fix clipboard and root key"
+#   ./release.sh -y                 # skip the confirmation prompt
+#   ./release.sh --dry-run          # show the plan, change nothing
+#
+# What it does, in order:
+#   1. Checks Java 17+, Android SDK, git and GitHub CLI (gh).
+#   2. Commits all current changes (if any).
+#   3. Creates the version tag (the APK versionName comes from
+#      this tag - see app/build.gradle.kts).
+#   4. Builds the release APK (assembleRelease).
+#      If the build fails, the local tag is removed again so you
+#      can fix the code and re-run with the same version.
+#   5. Pushes the branch and the tag to GitHub.
+#   6. Creates the GitHub Release with the APK attached
+#      (CalNyx-vX.Y.Z.apk) and auto-generated release notes.
+#      If the release already exists, the APK is re-uploaded.
+#
+# Re-running after a push/release failure is safe: if HEAD is
+# already tagged and there are no new changes, that same version
+# is reused instead of bumping again.
+#
+# One-time setup needed on this computer:
+#   - JDK 17 or newer
+#   - Android SDK (ANDROID_HOME set, or ~/Android/Sdk, or
+#     local.properties with sdk.dir)
+#   - GitHub CLI:  gh auth login
+# Gradle itself is NOT required: if ./gradlew and gradle are both
+# missing, Gradle 8.9 is downloaded once and the wrapper files
+# are generated and committed, so later builds just work.
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+# ---------- arguments ----------
+BUMP="patch"
+VERSION=""
+COMMIT_MSG=""
+ASSUME_YES=0
+DRY_RUN=0
+
+for arg in "$@"; do
+    case "$arg" in
+        -y|--yes) ASSUME_YES=1 ;;
+        --dry-run) DRY_RUN=1 ;;
+        --major|--minor|--patch) BUMP="${arg#--}" ;;
+        v[0-9]*.[0-9]*.[0-9]*|[0-9]*.[0-9]*.[0-9]*)
+            VERSION="v${arg#v}" ;;
+        -h|--help)
+            sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0 ;;
+        *)
+            if [ -z "$COMMIT_MSG" ]; then COMMIT_MSG="$arg";
+            else COMMIT_MSG="$COMMIT_MSG $arg"; fi ;;
+    esac
+done
+
+say()  { printf '\n==> %s\n' "$*"; }
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+die()  { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+# ---------- git state ----------
+command -v git >/dev/null 2>&1 || die "git not found. Install git first."
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    || die "This folder is not a git repository."
+git remote get-url origin >/dev/null 2>&1 \
+    || die "No 'origin' remote. Add it: git remote add origin https://github.com/masudibnbelat/CalNyx.git"
+
+BRANCH="$(git branch --show-current)"
+[ -n "$BRANCH" ] || die "Detached HEAD - switch to a branch first (git switch main)."
+
+HAS_CHANGES=0
+[ -n "$(git status --porcelain)" ] && HAS_CHANGES=1
+
+# ---------- version ----------
+RESUME=0
+if [ -z "$VERSION" ]; then
+    HEAD_TAG="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+    if [ "$HAS_CHANGES" -eq 0 ] && [ -n "$HEAD_TAG" ]; then
+        # Resume mode: previous run committed + tagged but did not
+        # finish pushing/releasing. Reuse that version.
+        VERSION="$HEAD_TAG"
+        RESUME=1
+        say "HEAD is already tagged $VERSION with no new changes - resuming that release."
+    else
+        LATEST="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)"
+        [ -n "$LATEST" ] || LATEST="v0.0.0"
+        IFS='.' read -r MAJ MIN PAT <<< "${LATEST#v}"
+        case "$BUMP" in
+            major) MAJ=$((MAJ + 1)); MIN=0; PAT=0 ;;
+            minor) MIN=$((MIN + 1)); PAT=0 ;;
+            patch) PAT=$((PAT + 1)) ;;
+        esac
+        VERSION="v${MAJ}.${MIN}.${PAT}"
+    fi
+fi
+
+echo "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+    || die "Version must look like v1.2.3 (got: $VERSION)"
+
+APK_NAME="CalNyx-${VERSION}.apk"
+[ -n "$COMMIT_MSG" ] || COMMIT_MSG="Release $VERSION"
+
+say "Plan"
+echo "  Branch        : $BRANCH"
+echo "  Version       : $VERSION"
+echo "  Commit message: $COMMIT_MSG"
+echo "  Changes       : $([ "$HAS_CHANGES" -eq 1 ] && echo 'yes - will be committed' || echo 'none')"
+echo "  APK           : $APK_NAME (attached to the GitHub Release)"
+if [ "$HAS_CHANGES" -eq 1 ]; then
+    echo "  Files to commit:"
+    git status --short | sed 's/^/    /'
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    say "Dry run - nothing was changed."
+    exit 0
+fi
+
+if [ "$ASSUME_YES" -eq 0 ]; then
+    printf '\nBuild, push and publish %s to GitHub? [y/N] ' "$VERSION"
+    read -r ANSWER
+    case "$ANSWER" in
+        y|Y|yes|YES) ;;
+        *) die "Cancelled. Nothing was changed." ;;
+    esac
+fi
+
+# ---------- preflight: Java ----------
+command -v java >/dev/null 2>&1 \
+    || die "Java not found. Install JDK 17 or newer and try again."
+JAVA_MAJOR="$(java -version 2>&1 | head -n 1 | sed -E 's/.*version "([0-9]+).*/\1/')"
+case "$JAVA_MAJOR" in
+    ''|*[!0-9]*) warn "Could not read Java version - continuing." ;;
+    *) [ "$JAVA_MAJOR" -ge 17 ] \
+        || die "Java $JAVA_MAJOR found, but this project needs JDK 17+. Install JDK 17 and try again." ;;
+esac
+
+# ---------- preflight: GitHub CLI ----------
+command -v gh >/dev/null 2>&1 || die "GitHub CLI (gh) not found.
+Install it from https://cli.github.com then run: gh auth login"
+gh auth status >/dev/null 2>&1 || die "GitHub CLI is not logged in. Run: gh auth login"
+
+# ---------- preflight: Android SDK ----------
+SDK_DIR=""
+if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then
+    SDK_DIR="$ANDROID_HOME"
+elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT" ]; then
+    SDK_DIR="$ANDROID_SDK_ROOT"
+elif [ -f local.properties ]; then
+    SDK_DIR="$(sed -n 's/^sdk\.dir=//p' local.properties | head -n 1 | sed 's/\\:/:/g; s/\\\\/\//g')"
+    [ -d "$SDK_DIR" ] || SDK_DIR=""
+fi
+if [ -z "$SDK_DIR" ]; then
+    for CANDIDATE in \
+        "$HOME/Android/Sdk" \
+        "$HOME/Library/Android/sdk" \
+        "/opt/android-sdk" \
+        "/usr/lib/android-sdk" \
+        "/c/Users/${USER:-}/AppData/Local/Android/Sdk"; do
+        if [ -d "$CANDIDATE" ]; then SDK_DIR="$CANDIDATE"; break; fi
+    done
+fi
+[ -n "$SDK_DIR" ] || die "Android SDK not found.
+Install it (Android Studio > SDK Manager, platform 35), then either
+set ANDROID_HOME or create local.properties with: sdk.dir=/path/to/Android/Sdk"
+export ANDROID_HOME="$SDK_DIR"
+export ANDROID_SDK_ROOT="$SDK_DIR"
+if [ ! -f local.properties ]; then
+    printf 'sdk.dir=%s\n' "$SDK_DIR" > local.properties
+    echo "Created local.properties (sdk.dir=$SDK_DIR) - it is gitignored."
+fi
+
+# ---------- preflight: Gradle ----------
+GRADLE_CMD=""
+if [ -x ./gradlew ]; then
+    GRADLE_CMD="./gradlew"
+elif command -v gradle >/dev/null 2>&1; then
+    GRADLE_CMD="gradle"
+else
+    # No wrapper and no Gradle: download Gradle 8.9 once (the
+    # version in gradle/wrapper/gradle-wrapper.properties).
+    GRADLE_VERSION="8.9"
+    CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/calnyx-gradle"
+    GRADLE_HOME="$CACHE_DIR/gradle-$GRADLE_VERSION"
+    if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
+        say "Gradle not found - downloading Gradle $GRADLE_VERSION (one time)..."
+        mkdir -p "$CACHE_DIR"
+        ZIP="$CACHE_DIR/gradle-$GRADLE_VERSION-bin.zip"
+        URL="https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+        if command -v curl >/dev/null 2>&1; then
+            curl -fL --progress-bar -o "$ZIP" "$URL"
+            curl -fsSL -o "$ZIP.sha256" "$URL.sha256" || true
+        elif command -v wget >/dev/null 2>&1; then
+            wget -O "$ZIP" "$URL"
+            wget -q -O "$ZIP.sha256" "$URL.sha256" || true
+        else
+            die "Need curl or wget to download Gradle. Install Gradle manually instead."
+        fi
+        if [ -s "$ZIP.sha256" ] && command -v sha256sum >/dev/null 2>&1; then
+            EXPECTED="$(awk '{print $1}' "$ZIP.sha256")"
+            ACTUAL="$(sha256sum "$ZIP" | awk '{print $1}')"
+            [ "$EXPECTED" = "$ACTUAL" ] \
+                || die "Gradle download checksum mismatch - delete $ZIP and re-run."
+            echo "Gradle download checksum OK."
+        fi
+        if command -v unzip >/dev/null 2>&1; then
+            unzip -q -o "$ZIP" -d "$CACHE_DIR"
+        elif command -v python3 >/dev/null 2>&1; then
+            python3 -m zipfile -e "$ZIP" "$CACHE_DIR"
+        else
+            die "Need unzip or python3 to extract Gradle."
+        fi
+    fi
+    GRADLE_CMD="$GRADLE_HOME/bin/gradle"
+fi
+
+# Generate the wrapper if it is missing, so the repo becomes
+# self-building (gradlew + wrapper jar get committed below).
+if [ ! -x ./gradlew ]; then
+    say "Generating Gradle wrapper files (gradlew)..."
+    "$GRADLE_CMD" wrapper --gradle-version 8.9 >/dev/null
+    chmod +x ./gradlew
+    GRADLE_CMD="./gradlew"
+    HAS_CHANGES=1
+fi
+
+# ---------- tag must be free (unless resuming) ----------
+if [ "$RESUME" -eq 0 ] && git rev-parse "$VERSION" >/dev/null 2>&1; then
+    die "Tag $VERSION already exists. Pick another version: ./release.sh vX.Y.Z"
+fi
+
+# ---------- commit ----------
+if [ "$HAS_CHANGES" -eq 1 ]; then
+    say "Committing changes..."
+    git add -A
+    git commit -m "$COMMIT_MSG"
+else
+    echo "No changes to commit."
+fi
+
+# ---------- tag ----------
+if git rev-parse "$VERSION" >/dev/null 2>&1; then
+    if [ "$(git rev-list -n 1 "$VERSION")" = "$(git rev-parse HEAD)" ]; then
+        echo "Tag $VERSION already exists on HEAD - reusing it."
+    elif git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
+        die "Tag $VERSION is already on GitHub but points to another commit. Pick another version."
+    else
+        # Resume mode and the wrapper commit moved HEAD: move the
+        # not-yet-pushed tag onto the new HEAD.
+        git tag -f -a "$VERSION" -m "CalNyx $VERSION"
+        echo "Moved local tag $VERSION onto HEAD."
+    fi
+else
+    say "Tagging $VERSION..."
+    git tag -a "$VERSION" -m "CalNyx $VERSION"
+fi
+
+# ---------- build ----------
+say "Building release APK ($VERSION)..."
+if ! "$GRADLE_CMD" assembleRelease; then
+    # Roll the tag back so the same version can be retried after
+    # fixing the build. The commit stays.
+    git tag -d "$VERSION" >/dev/null 2>&1 || true
+    die "Build failed. Tag $VERSION was removed - fix the error above and re-run ./release.sh"
+fi
+
+BUILT_APK="app/build/outputs/apk/release/app-release.apk"
+[ -f "$BUILT_APK" ] || die "Build finished but APK not found at $BUILT_APK"
+cp -f "$BUILT_APK" "$APK_NAME"
+echo "APK ready: $APK_NAME ($(du -h "$APK_NAME" | cut -f1))"
+
+# ---------- push ----------
+say "Pushing branch $BRANCH and tag $VERSION to GitHub..."
+git push origin "$BRANCH"
+git push origin "$VERSION"
+
+# ---------- GitHub release ----------
+if gh release view "$VERSION" >/dev/null 2>&1; then
+    say "Release $VERSION already exists - re-uploading the APK..."
+    gh release upload "$VERSION" "$APK_NAME" --clobber
+else
+    say "Creating GitHub Release $VERSION with $APK_NAME..."
+    gh release create "$VERSION" "$APK_NAME" \
+        --title "CalNyx $VERSION" \
+        --generate-notes
+fi
+
+RELEASE_URL="$(gh release view "$VERSION" --json url --jq .url 2>/dev/null || true)"
+say "Done!"
+echo "  Version : $VERSION"
+echo "  APK     : $APK_NAME"
+[ -n "$RELEASE_URL" ] && echo "  Release : $RELEASE_URL"

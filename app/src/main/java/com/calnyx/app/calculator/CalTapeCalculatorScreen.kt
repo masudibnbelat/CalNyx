@@ -266,18 +266,9 @@ fun CalTapeCalculatorScreen(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // topInsetPct (% - height-er 2.8%) niche BoxWithConstraints-e hobe.
 
-    // The strip total counts up/down to its new value instead of
-    // jumping; at rest it snaps to the exact Double.
-    val animatedTotal by animateFloatAsState(
-        targetValue = total.toFloat(),
-        animationSpec = tween(400, easing = FastOutSlowInEasing),
-        label = "stripTotalCount"
-    )
-    val shownTotal = if (abs(animatedTotal - total.toFloat()) < 0.01f) {
-        total
-    } else {
-        animatedTotal.toDouble()
-    }
+    // No counting/spin animation: the strip total shows its
+    // exact value instantly (user request).
+    val shownTotal = total
 
     LaunchedEffect(feedback) {
         if (feedback != null) {

@@ -156,6 +156,8 @@
 //      - AnimatedContent-er vitore rakhle proti "=" -e state reset
 //      hoye jeto. Live preview-e na, shudhu final answer-e. Copy
 //      button asol answer-i copy kore (display na).
+//  NOTE: result ticker/counting animation pore OFF kore deoa
+//      hoyeche - final answer ekhon ekbare exact value dekhay.
 // FILE: app/src/main/java/com/calnyx/app/ui/screens/NormalCalculatorScreen.kt
 // REPLACE the whole file.
 // DECOY BACK FIX (2026-11-07): Back on the decoy calculator used to
@@ -191,6 +193,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -214,6 +217,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -244,7 +248,6 @@ import com.calnyx.app.calculator.HistoryViewModel
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -269,25 +272,9 @@ fun NormalCalculatorScreen(
         val cursorPosition by viewModel.cursorPosition.collectAsState()
         val result by viewModel.result.collectAsState()
         val finalResult by viewModel.finalResult.collectAsState()
-        // RESULT TICKER (2026-11-20, V17 - Converter-er moto):
-        // final answer-ta ager answer theke notun answer-er dike
-        // gunte gunte asbe (animateFloatAsState, 400ms), tarpor
-        // exact value-e bosbe. Boro result (>= 1e12) ba non-numeric
-        // result ticker chharai ekbare dekhabe (Converter-er motoi).
-        // lastFinalValue mone rakhe, jate "=" chaple ticker 0 theke
-        // na, ager answer theke gona shuru kore. State-ta screen
-        // level-e (hoisted) - AnimatedContent-er vitore rakhle proti
-        // "=" -e state reset hoye jeto, ar count hoto na.
-        var lastFinalValue by remember { mutableStateOf(0.0) }
-        LaunchedEffect(finalResult) {
-                finalResult?.toDoubleOrNull()?.let { lastFinalValue = it }
-        }
-        val tickerTarget = finalResult?.toDoubleOrNull() ?: lastFinalValue
-        val animatedTicker by animateFloatAsState(
-                targetValue = if (abs(tickerTarget) < 1e12) tickerTarget.toFloat() else 0f,
-                animationSpec = tween(400, easing = FastOutSlowInEasing),
-                label = "resultTicker"
-        )
+        // RESULT ANIMATION OFF: "=" chaple final answer ekbare
+        // exact value-tei dekhabe - ager counting/ticker animation
+        // (animateFloatAsState, 400ms) tule deoa hoyeche.
         val history by historyViewModel.history.collectAsState()
         var scientificExpanded by remember { mutableStateOf(false) }
         var pullAccum by remember { mutableFloatStateOf(0f) }
@@ -633,35 +620,16 @@ Column(
                                                                                 horizontalAlignment =
                                                                                         Alignment.End
                                                                         ) {
-                                                                                // Ticker display: gona cholakalin animated
-                                                                                // value dekhabe, kachakachi ele exact
-                                                                                // final value-e bosbe (Converter-er
-                                                                                // settled check-er moto). Font size final
-                                                                                // answer-er length theke hisab - gona
-                                                                                // cholakalin font bodlay na.
+                                                                                // Result animation off: final answer ekbarei
+                                                                                // dekhabe, counting/ticker chara. Font size
+                                                                                // final answer-er length theke hisab.
                                                                                 val finalFormatted =
                                                                                         remember(final) {
                                                                                                 formatForDisplay(
                                                                                                         final
                                                                                                 )
                                                                                         }
-                                                                                val tickerRaw = run {
-                                                                                        val target = final.toDoubleOrNull()
-                                                                                        if (target == null || abs(target) >= 1e12) {
-                                                                                                final
-                                                                                        } else {
-                                                                                                val animatedValue = animatedTicker.toDouble()
-                                                                                                val settled = abs(animatedValue - target) <= max(1e-6, abs(target) * 1e-5)
-                                                                                                if (settled) final
-                                                                                                else animatedValue.toString().removeSuffix(".0")
-                                                                                        }
-                                                                                }
-                                                                                val formattedFinal =
-                                                                                        remember(tickerRaw) {
-                                                                                                formatForDisplay(
-                                                                                                        tickerRaw
-                                                                                                )
-                                                                                        }
+                                                                                val formattedFinal = finalFormatted
                                                                                 val adaptiveFinalFontSize =
                                                                                         remember(finalFormatted) {
                                                                                                 val excess =
@@ -1570,13 +1538,16 @@ val keypadSection: @Composable () -> Unit = {
                                                                 )
                                                         },
                                                         scientific = {
-                                                                TopRoundKey(
+                                                                // Click the small degree number
+                                                                // (the 3 in 3-root) to change it
+                                                                // to 4 / 7 / 8 / any root; click
+                                                                // the root sign itself to use it.
+                                                                NRootKey(
+                                                                        rootDegree = rootDegree,
                                                                         rectangular = isCompactWindow,
-                                                                        text = superscriptNumber(rootDegree) + "√",
-                                                                        fontSize = 37,
                                                                         modifier = Modifier.fillMaxSize(),
-                                                                        onClick = { handleKeyLabel("NROOT") },
-                                                                        onLongClick = {
+                                                                        onRootClick = { handleKeyLabel("NROOT") },
+                                                                        onDegreeClick = {
                                                                                 customRootText = rootDegree.toString()
                                                                                 showRootPicker = true
                                                                         }
@@ -2022,6 +1993,122 @@ private fun SwapKey(
         }
 }
 
+
+// NTH ROOT KEY: the small superscript degree (the 3 in 3-root) is
+// its OWN tap target - tapping it opens the degree picker, so the
+// user can put 4 / 7 / 8 / any root (2..99) there with a click,
+// no long-press needed. Tapping the root sign inserts nthroot(n,
+// as before; long-press anywhere also opens the picker. The degree
+// number slides/fades when it changes, and the key has the same
+// smooth press scale + colour fade as the other calculators.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NRootKey(
+        rootDegree: Int,
+        rectangular: Boolean = false,
+        modifier: Modifier = Modifier,
+        onRootClick: () -> Unit,
+        onDegreeClick: () -> Unit
+) {
+        BoxWithConstraints(
+                modifier = modifier,
+                contentAlignment = Alignment.Center
+        ) {
+                val size = maxWidth.coerceAtMost(maxHeight)
+                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else CircleShape
+                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.size(size)
+                val rootFontSize = (size.value * 37f / 80f).sp
+                val degreeFontSize = (size.value * 37f / 80f * 0.52f).sp
+                val degreeInteraction = remember { MutableInteractionSource() }
+                val rootInteraction = remember { MutableInteractionSource() }
+                val degreePressed by degreeInteraction.collectIsPressedAsState()
+                val rootPressed by rootInteraction.collectIsPressedAsState()
+                val pressed = degreePressed || rootPressed
+                val pressScale by animateFloatAsState(
+                        targetValue = if (pressed) 0.92f else 1f,
+                        animationSpec = tween(110),
+                        label = "nRootPressScale"
+                )
+                val keyBg by animateColorAsState(
+                        targetValue = if (pressed) {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        animationSpec = tween(110),
+                        label = "nRootPressColor"
+                )
+                Box(
+                        modifier =
+                                sizeModifier
+                                        .graphicsLayer {
+                                                scaleX = pressScale
+                                                scaleY = pressScale
+                                        }
+                                        .clip(keyShape)
+                                        .background(keyBg),
+                        contentAlignment = Alignment.Center
+                ) {
+                        Row(verticalAlignment = Alignment.Top) {
+                                // The degree number - click to change it.
+                                Box(
+                                        modifier =
+                                                Modifier.clip(RoundedCornerShape(size * 0.18f))
+                                                        .combinedClickable(
+                                                                interactionSource = degreeInteraction,
+                                                                indication = null,
+                                                                onClick = onDegreeClick,
+                                                                onLongClick = onDegreeClick
+                                                        )
+                                                        .padding(
+                                                                horizontal = size * 0.055f,
+                                                                vertical = size * 0.07f
+                                                        )
+                                ) {
+                                        AnimatedContent(
+                                                targetState = rootDegree,
+                                                transitionSpec = {
+                                                        val up = targetState > initialState
+                                                        (fadeIn(tween(160)) + slideInVertically(tween(160)) { if (up) it / 2 else -it / 2 }) togetherWith
+                                                                (fadeOut(tween(120)) + slideOutVertically(tween(120)) { if (up) -it / 2 else it / 2 })
+                                                },
+                                                label = "rootDegreeNumber"
+                                        ) { degree ->
+                                                Text(
+                                                        text = superscriptNumber(degree),
+                                                        fontSize = degreeFontSize,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                        }
+                                }
+                                // The root sign - click to use the root.
+                                Box(
+                                        modifier =
+                                                Modifier.clip(RoundedCornerShape(size * 0.18f))
+                                                        .combinedClickable(
+                                                                interactionSource = rootInteraction,
+                                                                indication = null,
+                                                                onClick = onRootClick,
+                                                                onLongClick = onDegreeClick
+                                                        )
+                                                        .padding(
+                                                                horizontal = size * 0.04f,
+                                                                vertical = size * 0.02f
+                                                        )
+                                ) {
+                                        Text(
+                                                text = "√",
+                                                fontSize = rootFontSize,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                }
+                        }
+                }
+        }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TopRoundKey(
@@ -2045,11 +2132,32 @@ private fun TopRoundKey(
                 val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.size(size) // V13: ayotakar-e cell vore, gol-e square
                 val pctFontSize = (size.value * fontSize / 80f).sp
                 val topInteraction = remember { MutableInteractionSource() }
+                // Smooth press feedback (scale + colour fade), like
+                // the Scientific / Converter keys - was missing here.
+                val topPressed by topInteraction.collectIsPressedAsState()
+                val topPressScale by animateFloatAsState(
+                        targetValue = if (topPressed) 0.92f else 1f,
+                        animationSpec = tween(110),
+                        label = "topKeyPressScale"
+                )
+                val topKeyBg by animateColorAsState(
+                        targetValue = if (topPressed) {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        animationSpec = tween(110),
+                        label = "topKeyPressColor"
+                )
                 Box(
                         modifier =
                                 sizeModifier
+                                        .graphicsLayer {
+                                                scaleX = topPressScale
+                                                scaleY = topPressScale
+                                        }
                                         .clip(keyShape)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .background(topKeyBg)
                                         .combinedClickable(
                                                 interactionSource = topInteraction,
                                                 indication = null,
@@ -2087,11 +2195,30 @@ private fun ScientificTextKey(
                 // % font: 24sp ~30% cell, 20sp (4+ char) ~25% cell.
                 val pctFontSize = if (text.length >= 4) (size.value * 0.25f * fontScale).sp
                         else (size.value * 0.30f * fontScale).sp
+                val sciPressed by interactionSource.collectIsPressedAsState()
+                val sciPressScale by animateFloatAsState(
+                        targetValue = if (sciPressed) 0.92f else 1f,
+                        animationSpec = tween(110),
+                        label = "sciTextKeyPressScale"
+                )
+                val sciKeyBg by animateColorAsState(
+                        targetValue = if (sciPressed) {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        animationSpec = tween(110),
+                        label = "sciTextKeyPressColor"
+                )
                 Box(
                         modifier =
                                 sizeModifier
+                                        .graphicsLayer {
+                                                scaleX = sciPressScale
+                                                scaleY = sciPressScale
+                                        }
                                         .clip(keyShape)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .background(sciKeyBg)
                                         .clickable(
                                                 interactionSource = interactionSource,
                                                 indication = null,
@@ -2141,11 +2268,26 @@ fun CalculatorButton(
                 val size = maxWidth.coerceAtMost(maxHeight)
                 val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else CircleShape // V14: radius = key-er 35%
                 val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.size(size) // V13: ayotakar-e cell vore, gol-e square
+                val keyPressed by interactionSource.collectIsPressedAsState()
+                val keyPressScale by animateFloatAsState(
+                        targetValue = if (keyPressed) 0.92f else 1f,
+                        animationSpec = tween(110),
+                        label = "calcKeyPressScale"
+                )
+                val animatedKeyBg by animateColorAsState(
+                        targetValue = if (keyPressed) backgroundColor.copy(alpha = 0.65f) else backgroundColor,
+                        animationSpec = tween(110),
+                        label = "calcKeyPressColor"
+                )
                 Box(
                         modifier =
                                 sizeModifier
+                                        .graphicsLayer {
+                                                scaleX = keyPressScale
+                                                scaleY = keyPressScale
+                                        }
                                         .clip(keyShape)
-                                        .background(backgroundColor)
+                                        .background(animatedKeyBg)
                                         .combinedClickable(
                                                 interactionSource = interactionSource,
                                                 indication = null,
@@ -2258,9 +2400,29 @@ private fun RootDegreePickerDialog(
         onPick: (Int) -> Unit,
         onDismiss: () -> Unit
 ) {
+        // Smooth entrance: the dialog scales + fades in instead
+        // of popping onto the screen.
+        var pickerShown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { pickerShown = true }
+        val pickerScale by animateFloatAsState(
+                targetValue = if (pickerShown) 1f else 0.92f,
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                label = "rootPickerScale"
+        )
+        val pickerAlpha by animateFloatAsState(
+                targetValue = if (pickerShown) 1f else 0f,
+                animationSpec = tween(180),
+                label = "rootPickerAlpha"
+        )
+        val previewDegree = customText.toIntOrNull()?.takeIf { it in 2..99 } ?: currentDegree
         Dialog(onDismissRequest = onDismiss) {
                 Surface(
-                        modifier = Modifier.width(screenW * 0.84f),
+                        modifier = Modifier.width(screenW * 0.84f)
+                                .graphicsLayer {
+                                        scaleX = pickerScale
+                                        scaleY = pickerScale
+                                        alpha = pickerAlpha
+                                },
                         shape = RoundedCornerShape(minDim * 0.05f),
                         color = MaterialTheme.colorScheme.surface
                 ) {
@@ -2274,8 +2436,26 @@ private fun RootDegreePickerDialog(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                 )
+                                // Live preview of the root being picked -
+                                // the degree number slides when it changes.
+                                AnimatedContent(
+                                        targetState = previewDegree,
+                                        transitionSpec = {
+                                                val up = targetState > initialState
+                                                (fadeIn(tween(160)) + slideInVertically(tween(160)) { if (up) it / 2 else -it / 2 }) togetherWith
+                                                        (fadeOut(tween(120)) + slideOutVertically(tween(120)) { if (up) -it / 2 else it / 2 })
+                                        },
+                                        label = "rootPickerPreview"
+                                ) { degree ->
+                                        Text(
+                                                text = superscriptNumber(degree) + "√",
+                                                fontSize = (minDim.value * 0.11f).sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                }
                                 Text(
-                                        text = "Tap a number, or type your own (2-99). Long-press the √ key to open this again.",
+                                        text = "Tap a number, or type your own (2-99). Next time, tap the small number on the root key to change it.",
                                         fontSize = (minDim.value * 0.038f).sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                                 )
@@ -2285,13 +2465,27 @@ private fun RootDegreePickerDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(screenW * 0.02f)
                                         ) {
                                                 for (n in row) {
-                                                        val selected = n == currentDegree
+                                                        val selected = n == previewDegree
+                                                        val chipBg by animateColorAsState(
+                                                                targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant,
+                                                                animationSpec = tween(180),
+                                                                label = "rootChipColor"
+                                                        )
+                                                        val chipScale by animateFloatAsState(
+                                                                targetValue = if (selected) 1.06f else 1f,
+                                                                animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                                                                label = "rootChipScale"
+                                                        )
                                                         Box(
                                                                 modifier =
                                                                         Modifier.weight(1f)
                                                                                 .height(screenH * 0.06f)
+                                                                                .graphicsLayer {
+                                                                                        scaleX = chipScale
+                                                                                        scaleY = chipScale
+                                                                                }
                                                                                 .clip(RoundedCornerShape(minDim * 0.03f))
-                                                                                .background(if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant)
+                                                                                .background(chipBg)
                                                                                 .clickable { onPick(n) },
                                                                 contentAlignment = Alignment.Center
                                                         ) {

@@ -55,6 +55,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import java.security.MessageDigest
 import com.calnyx.app.applock.AppLockService
@@ -82,6 +84,20 @@ object ClipboardCapture {
 
     @Volatile
     private var lastCaptureLaunchAt: Long = 0L
+
+    @Volatile
+    private var retryScheduled: Boolean = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** When the last clip (text or image) was actually saved. */
+    private fun lastSavedAt(context: Context): Long {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return maxOf(
+            prefs.getLong(KEY_LAST_TEXT_AT, 0L),
+            prefs.getLong(KEY_LAST_IMAGE_AT, 0L)
+        )
+    }
 
     fun fingerprint(text: String): String {
         return try {
@@ -136,14 +152,27 @@ object ClipboardCapture {
      * Android 10+ rule, not a bug - and the caller must then call
      * tryCapture() instead of retrying the read here.
      */
-    suspend fun saveNow(context: Context): SaveResult {
+    suspend fun saveNow(context: Context, assumeFocused: Boolean): SaveResult {
         val appContext = context.applicationContext
         return try {
             val manager =
                 appContext.getSystemService(Context.CLIPBOARD_SERVICE)
                     as? ClipboardManager ?: return SaveResult.EMPTY
-            if (!manager.hasPrimaryClip()) return SaveResult.EMPTY
-            val clip: ClipData = manager.primaryClip ?: return SaveResult.BLOCKED
+            // ROOT-CAUSE FIX: in the background Android 10+ hides
+            // the clip - hasPrimaryClip() returns false and
+            // primaryClip returns null even though a copy just
+            // happened. The old code called that EMPTY, so the
+            // listener never launched the capture activity and
+            // the copy was silently lost. A background caller
+            // (assumeFocused = false) cannot tell "empty" from
+            // "hidden", so it must get BLOCKED and launch the
+            // capture activity. Only a focused caller (capture
+            // activity / Clipboard screen) may conclude EMPTY.
+            if (!manager.hasPrimaryClip()) {
+                return if (assumeFocused) SaveResult.EMPTY else SaveResult.BLOCKED
+            }
+            val clip: ClipData = manager.primaryClip
+                ?: return if (assumeFocused) SaveResult.EMPTY else SaveResult.BLOCKED
             if (clip.itemCount == 0) return SaveResult.EMPTY
             val item = clip.getItemAt(0)
             val repository = ClipboardRepository(appContext)
@@ -180,18 +209,41 @@ object ClipboardCapture {
      * capture that is already running (or just ran) saves it.
      */
     fun tryCapture(context: Context): Boolean {
+        val appContext = context.applicationContext
         val now = System.currentTimeMillis()
-        if (now - lastCaptureLaunchAt < CAPTURE_COOLDOWN_MS) return false
+        val waitMs = CAPTURE_COOLDOWN_MS - (now - lastCaptureLaunchAt)
+        if (waitMs > 0) {
+            // COOLDOWN FIX: the old code simply DROPPED this
+            // trigger, so a second copy made within 1.2 s of the
+            // first (or a copy whose first launch was blocked by
+            // Android's background-activity rules, which fails
+            // silently) was lost forever. Now one retry is
+            // scheduled for when the cooldown ends - but only if
+            // nothing was saved after this trigger, so the normal
+            // double-trigger (ClipboardService + AppLockService
+            // both firing for ONE copy) does not flicker twice.
+            if (!retryScheduled) {
+                retryScheduled = true
+                val triggerAt = now
+                mainHandler.postDelayed({
+                    retryScheduled = false
+                    if (lastSavedAt(appContext) < triggerAt) {
+                        tryCapture(appContext)
+                    }
+                }, waitMs)
+            }
+            return false
+        }
         lastCaptureLaunchAt = now
         return try {
-            val intent = Intent(context, ClipboardCaptureActivity::class.java).apply {
+            val intent = Intent(appContext, ClipboardCaptureActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                 )
             }
-            context.startActivity(intent)
+            appContext.startActivity(intent)
             true
         } catch (_: Exception) {
             false

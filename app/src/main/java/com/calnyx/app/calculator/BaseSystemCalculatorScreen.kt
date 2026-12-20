@@ -22,7 +22,6 @@
 //    its input/result rows scroll horizontally and must keep working.
 package com.calnyx.app.calculator
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -32,9 +31,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -541,22 +537,10 @@ fun BaseSystemCalculatorScreen(
                                             horizontalArrangement = Arrangement.End,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            AnimatedContent(
-                                                targetState = resultDisplay,
-                                                transitionSpec = {
-                                                    (slideInVertically(
-                                                        animationSpec = tween(180),
-                                                        initialOffsetY = { it / 2 }
-                                                    ) + fadeIn(tween(180))) togetherWith
-                                                            (slideOutVertically(
-                                                                animationSpec = tween(140),
-                                                                targetOffsetY = { -it / 2 }
-                                                            ) + fadeOut(tween(140)))
-                                                },
-                                                label = "nsResult"
-                                            ) { text ->
-                                                Text(
-                                                    text = text,
+                                            // No result slide/fade: the exact
+                                            // result shows instantly.
+                                            Text(
+                                                    text = resultDisplay,
                                                     fontSize = resultSize,
                                                     lineHeight = resultLine,
                                                     fontWeight = FontWeight.Bold,
@@ -565,8 +549,7 @@ fun BaseSystemCalculatorScreen(
                                                     textAlign = TextAlign.End,
                                                     maxLines = 1,
                                                     softWrap = false
-                                                )
-                                            }
+                                            )
                                         }
                                     }
                                     // Copy — only fires with a valid result,

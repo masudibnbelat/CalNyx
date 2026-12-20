@@ -36,19 +36,11 @@
 //     horizontally and must keep working.
 package com.calnyx.app.calculator
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -837,30 +829,10 @@ fun IctCalculatorScreen(
                                         horizontalArrangement = Arrangement.End,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        AnimatedContent(
-                                            targetState = resultDisplay,
-                                            transitionSpec = {
-                                                (slideInVertically(
-                                                    animationSpec = tween(200),
-                                                    initialOffsetY = { it / 2 }
-                                                ) + fadeIn(tween(200)) +
-                                                        scaleIn(
-                                                            animationSpec = tween(200),
-                                                            initialScale = 0.92f
-                                                        )) togetherWith
-                                                        (slideOutVertically(
-                                                            animationSpec = tween(150),
-                                                            targetOffsetY = { -it / 2 }
-                                                        ) + fadeOut(tween(150)) +
-                                                                scaleOut(
-                                                                    animationSpec = tween(150),
-                                                                    targetScale = 0.92f
-                                                                ))
-                                            },
-                                            label = "ictResult"
-                                        ) { text ->
-                                            Text(
-                                                text = text,
+                                        // No result slide/fade/scale: the
+                                        // exact result shows instantly.
+                                        Text(
+                                                text = resultDisplay,
                                                 fontSize = resultFont,
                                                 lineHeight = resultLineH,
                                                 fontWeight = FontWeight.Bold,
@@ -873,8 +845,7 @@ fun IctCalculatorScreen(
                                                 textAlign = TextAlign.End,
                                                 maxLines = 1,
                                                 softWrap = false
-                                            )
-                                        }
+                                        )
                                     }
                                 }
                                 IconButton(

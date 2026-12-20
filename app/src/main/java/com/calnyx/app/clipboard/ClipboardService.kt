@@ -52,7 +52,10 @@ class ClipboardService : Service() {
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         scope.launch {
             val result = try {
-                ClipboardCapture.saveNow(applicationContext)
+                // Background caller: a hidden clip must come back
+                // BLOCKED (not EMPTY) so the capture activity is
+                // launched below. See ClipboardCapture.saveNow.
+                ClipboardCapture.saveNow(applicationContext, assumeFocused = false)
             } catch (_: Exception) {
                 SaveResult.BLOCKED
             }
@@ -120,7 +123,19 @@ class ClipboardService : Service() {
             .setOngoing(true)
             .build()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Android 14+/15: dataSync foreground services are
+                // time-limited (about 6 hours a day on Android 15)
+                // and then stopped by the system - the clipboard
+                // listener silently died. specialUse has no such
+                // limit and is what the ball / orientation
+                // services in this app already use.
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
@@ -171,7 +186,9 @@ class ClipboardService : Service() {
             val appContext = context.applicationContext
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 try {
-                    ClipboardCapture.saveNow(appContext)
+                    // Called from the Clipboard screen while CalNyx
+                    // is in front, so an empty clip really is empty.
+                    ClipboardCapture.saveNow(appContext, assumeFocused = true)
                 } catch (_: Exception) {
                 }
             }

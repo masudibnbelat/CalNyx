@@ -33,9 +33,9 @@ class ClipboardCaptureActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // No setContentView: the translucent theme shows whatever
-        // was underneath. Watchdog: never stay alive past 1.5 s.
+        // was underneath. Watchdog: never stay alive past 2.5 s.
         scope.launch {
-            delay(1500L)
+            delay(2500L)
             if (!isFinishing) {
                 try {
                     finish()
@@ -47,12 +47,45 @@ class ClipboardCaptureActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (saveStarted) return
+        // Fallback only: if window focus never arrives (some OEM
+        // builds), still try the read after a short wait instead
+        // of finishing without saving anything.
+        scope.launch {
+            delay(700L)
+            startSave()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // FOCUS FIX: the read used to happen in onResume(), but
+        // clipboard access needs the WINDOW to be focused, which
+        // happens a moment AFTER onResume(). Reading too early
+        // returned null (BLOCKED), the activity finished at
+        // once, and the copy was lost. Now the read starts when
+        // this window actually gains focus.
+        if (hasFocus) startSave()
+    }
+
+    private fun startSave() {
+        if (saveStarted || isFinishing) return
         saveStarted = true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    ClipboardCapture.saveNow(applicationContext)
+                val first = withContext(Dispatchers.IO) {
+                    ClipboardCapture.saveNow(applicationContext, assumeFocused = true)
+                }
+                if (first != SaveResult.SAVED) {
+                    // RACE FIX: a "Copy" tap launches this activity
+                    // possibly BEFORE the other app has put the new
+                    // text on the clipboard, so the first read sees
+                    // the OLD clip (DUPLICATE) or nothing (EMPTY).
+                    // Wait briefly and read once more - by then the
+                    // new copy is there. Dedup stops any double save.
+                    delay(400L)
+                    withContext(Dispatchers.IO) {
+                        ClipboardCapture.saveNow(applicationContext, assumeFocused = true)
+                    }
                 }
             } catch (_: Exception) {
             } finally {

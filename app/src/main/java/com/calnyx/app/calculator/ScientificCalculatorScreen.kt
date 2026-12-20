@@ -1,11 +1,12 @@
 // FILE: app/src/main/java/com/calnyx/app/ui/screens/ScientificCalculatorScreen.kt
 // THEME VARIABLES + DEAD-SPACE FIX (2026-11-20) - REPLACE.
-//  (1) COLOURS are now variables: the 12 hardcoded Color(0xFF...)
-//      literals in SciKeyCell moved to Color.kt (SciFunc / SciDigit /
-//      SciPurple / SciAmber / SciRed / SciGreen, dark + light each) -
-//      the design itself is UNCHANGED: Scientific stays the one
-//      screen where colour is allowed (user's explicit exception).
-//      SHIFT-on amber text, AC red, = green - same shades as before.
+//  (1) COLOURS: Scientific used to be the one colourful screen
+//      (blue function keys, purple Deg/Rad, amber SHIFT, red AC,
+//      green =). That exception is REMOVED (user request): keys
+//      now use the same app colour variables as the Normal
+//      calculator - surfaceVariant / onSurface for normal keys,
+//      inverted onSurface / surface for = , backspace, AC and
+//      SHIFT while it is on. No Sci* colours in Color.kt any more.
 //  (2) DEAD SPACE: the keypad put a Spacer AFTER every row, so a
 //      gap sat under the last row too. Now the Column uses
 //      Arrangement.spacedBy(keyGapV) - gaps only BETWEEN rows, the
@@ -41,10 +42,7 @@ package com.calnyx.app.calculator
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -69,7 +67,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
@@ -83,25 +80,12 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.calnyx.app.theme.SciAmber
-import com.calnyx.app.theme.SciDigitContainerDark
-import com.calnyx.app.theme.SciDigitContainerLight
-import com.calnyx.app.theme.SciFuncContainerDark
-import com.calnyx.app.theme.SciFuncContainerLight
-import com.calnyx.app.theme.SciFuncContentDark
-import com.calnyx.app.theme.SciFuncContentLight
-import com.calnyx.app.theme.SciGreen
-import com.calnyx.app.theme.SciPurpleContainerDark
-import com.calnyx.app.theme.SciPurpleContainerLight
-import com.calnyx.app.theme.SciPurpleContentDark
-import com.calnyx.app.theme.SciPurpleContentLight
-import com.calnyx.app.theme.SciRed
 import com.calnyx.app.calculator.CalculatorViewModel
 import com.calnyx.app.calculator.HistoryViewModel
 import java.text.SimpleDateFormat
 import java.util.*
 
-private enum class SciKeyStyle { FUNCTION, DIGIT, ORANGE, YELLOW, PURPLE, RED, EQUAL }
+private enum class SciKeyStyle { FUNCTION, DIGIT, SHIFT, ANGLE, SPECIAL }
 
 private data class SciKey(
     val display: String,
@@ -160,8 +144,8 @@ fun ScientificCalculatorScreen(
 
     val functionRows: List<List<SciKey>> = listOf(
         listOf(
-            SciKey("SHIFT", "SHIFT", style = SciKeyStyle.YELLOW),
-            SciKey(if (isDegrees) "Deg" else "Rad", "ANGLE", style = SciKeyStyle.PURPLE),
+            SciKey("SHIFT", "SHIFT", style = SciKeyStyle.SHIFT),
+            SciKey(if (isDegrees) "Deg" else "Rad", "ANGLE", style = SciKeyStyle.ANGLE),
             SciKey("x!", "!"),
             SciKey("x⁻¹", "x⁻¹"),
             SciKey("%", "%")
@@ -208,8 +192,8 @@ fun ScientificCalculatorScreen(
             SciKey("7", "7", style = SciKeyStyle.DIGIT),
             SciKey("8", "8", style = SciKeyStyle.DIGIT),
             SciKey("9", "9", style = SciKeyStyle.DIGIT),
-            SciKey("⌫", "⌫", style = SciKeyStyle.ORANGE),
-            SciKey("AC", "AC", style = SciKeyStyle.RED)
+            SciKey("⌫", "⌫", style = SciKeyStyle.SPECIAL),
+            SciKey("AC", "AC", style = SciKeyStyle.SPECIAL)
         ),
         listOf(
             SciKey("4", "4", style = SciKeyStyle.DIGIT),
@@ -229,21 +213,12 @@ fun ScientificCalculatorScreen(
             SciKey("0", "0", style = SciKeyStyle.DIGIT),
             SciKey(".", ".", style = SciKeyStyle.DIGIT),
             SciKey("Ans", "Ans"),
-            SciKey("=", "=", style = SciKeyStyle.EQUAL, weight = 2f)
+            SciKey("=", "=", style = SciKeyStyle.SPECIAL, weight = 2f)
         )
     )
 
-    // Final-answer pop animation
-    val resultPop = remember { Animatable(1f) }
-    LaunchedEffect(finalResult) {
-        if (finalResult != null) {
-            resultPop.snapTo(0.85f)
-            resultPop.animateTo(
-                1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-            )
-        }
-    }
+    // No result pop/spin animation: "=" shows the exact result
+    // instantly (user request).
 
     BoxWithConstraints(
         modifier = Modifier
@@ -468,12 +443,7 @@ fun ScientificCalculatorScreen(
                         color = if (finalResult != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End,
                         maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = resultPop.value
-                            scaleY = resultPop.value
-                            transformOrigin = TransformOrigin(1f, 0.5f)
-                        }
+                        softWrap = false
                     )
                 }
             }
@@ -500,7 +470,6 @@ fun ScientificCalculatorScreen(
                     row.forEach { key ->
                         SciKeyCell(
                             key = key,
-                            darkTheme = darkTheme,
                             minDim = minDim,
                             shiftMode = shiftMode,
                             hypMode = hypMode,
@@ -609,7 +578,6 @@ fun ScientificCalculatorScreen(
 @Composable
 private fun SciKeyCell(
     key: SciKey,
-    darkTheme: Boolean,
     minDim: Dp, // % base - caller passes window minDim
     shiftMode: Boolean,
     hypMode: Boolean,
@@ -624,60 +592,22 @@ private fun SciKeyCell(
     val digitFont = (minDim.value * 0.067f).sp // 24sp
     val funcFont = (minDim.value * 0.036f).sp  // 13sp
     val otherFont = (minDim.value * 0.042f).sp // 15sp
-    // COLOURS (2026-11-07 redesign - colour is allowed on this
-    // screen now): digits neutral, function keys soft blue,
-    // Deg/Rad soft purple, SHIFT amber, AC red, = green,
-    // backspace inverted. All values are variables in Color.kt
-    // now (SciFunc / SciDigit / SciPurple / SciAmber / SciRed /
-    // SciGreen) - same shades as before, one place to edit.
-    val containerColor: Color
-    val contentColor: Color
-    when (key.style) {
-        SciKeyStyle.FUNCTION -> {
-            containerColor = if (darkTheme) SciFuncContainerDark else SciFuncContainerLight
-            contentColor = if (darkTheme) SciFuncContentDark else SciFuncContentLight
-        }
-
-        SciKeyStyle.DIGIT -> {
-            containerColor = if (darkTheme) SciDigitContainerDark else SciDigitContainerLight
-            contentColor = MaterialTheme.colorScheme.onSurface
-        }
-
-        SciKeyStyle.ORANGE -> {
-            // Backspace - inverted.
-            containerColor = MaterialTheme.colorScheme.onBackground
-            contentColor = MaterialTheme.colorScheme.background
-        }
-
-        SciKeyStyle.YELLOW -> {
-            // SHIFT - amber; inverted (amber text) while it is on.
-            if (shiftMode) {
-                containerColor = MaterialTheme.colorScheme.onBackground
-                contentColor = SciAmber
-            } else {
-                containerColor = SciAmber
-                contentColor = Color.Black
-            }
-        }
-
-        SciKeyStyle.PURPLE -> {
-            // Deg/Rad - soft purple.
-            containerColor = if (darkTheme) SciPurpleContainerDark else SciPurpleContainerLight
-            contentColor = if (darkTheme) SciPurpleContentDark else SciPurpleContentLight
-        }
-
-        SciKeyStyle.RED -> {
-            // AC - red.
-            containerColor = SciRed
-            contentColor = Color.White
-        }
-
-        SciKeyStyle.EQUAL -> {
-            // = - green.
-            containerColor = SciGreen
-            contentColor = Color.White
-        }
-    }
+    // COLOURS: same app colour variables as the Normal
+    // calculator (CalculatorButton there) - no blue / purple /
+    // amber / red / green keys any more. Normal keys (function,
+    // digit, Deg/Rad, SHIFT off): surfaceVariant container,
+    // onSurface content. Inverted keys (=, backspace, AC, and
+    // SHIFT while it is on, so the state is visible):
+    // onSurface container, surface content. Dark and light both
+    // follow the theme automatically.
+    val inverted = key.style == SciKeyStyle.SPECIAL ||
+        (key.style == SciKeyStyle.SHIFT && shiftMode)
+    val containerColor: Color =
+        if (inverted) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.surfaceVariant
+    val contentColor: Color =
+        if (inverted) MaterialTheme.colorScheme.surface
+        else MaterialTheme.colorScheme.onSurface
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
