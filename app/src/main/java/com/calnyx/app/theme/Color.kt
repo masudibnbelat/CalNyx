@@ -87,21 +87,3 @@ val md_theme_dark_surfaceContainerHighest = Color(0xFF434343)
 val CalNyxGreen = Color(0xFF2E7D32)
 val CalNyxRed = Color(0xFFC62828)
 
-// SCIENTIFIC CALCULATOR (2026-11-20): the ONE screen where colour
-// is allowed (user's explicit exception to B/W-only). Each key
-// style has an explicit dark + light value, so both themes stay
-// right. The values are the redesign's exact colours, only moved
-// here so they live in one place: edit once, whole app changes.
-val SciFuncContainerDark = Color(0xFF25313F)
-val SciFuncContainerLight = Color(0xFFDCE7F5)
-val SciFuncContentDark = Color(0xFFA9C8E8)
-val SciFuncContentLight = Color(0xFF1B3A5D)
-val SciDigitContainerDark = Color(0xFF26262B)
-val SciDigitContainerLight = Color(0xFFF0EEE9)
-val SciPurpleContainerDark = Color(0xFF322B4D)
-val SciPurpleContainerLight = Color(0xFFE4DFF5)
-val SciPurpleContentDark = Color(0xFFC9BFF0)
-val SciPurpleContentLight = Color(0xFF4A3A8C)
-val SciAmber = Color(0xFFFFB300)
-val SciRed = Color(0xFFE53935)
-val SciGreen = Color(0xFF34A853)

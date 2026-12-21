@@ -56,7 +56,7 @@ import com.calnyx.app.navigation.Screen
 object SpyStore {
 
     const val EXT = ".mp4"
-    const val DEFAULT_FOLDER = "My Spy"
+    const val DEFAULT_FOLDER = "My Third Eye"
     private const val DIR = "bluefilm"
 
     fun dir(context: Context): File =
@@ -100,10 +100,20 @@ object SpyStore {
         migrated = true
         val root = dir(context)
         try {
-            val intermediate = File(root, "My Blue Film")
+            // RENAMED (2026-12-21): Spy -> Third Eye, so the
+            // default folder follows. The old folder is renamed
+            // in place (videos move with it, nothing is copied
+            // or deleted); if the new folder already exists,
+            // both stay exactly as they are.
             val newDefault = File(root, DEFAULT_FOLDER)
-            if (intermediate.exists() && intermediate.isDirectory && !newDefault.exists()) {
-                intermediate.renameTo(newDefault)
+            if (!newDefault.exists()) {
+                for (oldName in listOf("My Spy", "My Blue Film")) {
+                    val oldFolder = File(root, oldName)
+                    if (oldFolder.exists() && oldFolder.isDirectory) {
+                        oldFolder.renameTo(newDefault)
+                        break
+                    }
+                }
             }
         } catch (_: Exception) {}
         val target = folderDir(context, DEFAULT_FOLDER)

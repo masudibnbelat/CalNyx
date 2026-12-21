@@ -1,10 +1,14 @@
 package com.calnyx.app.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.UUID
 
-@Entity(tableName = "worksheets")
+@Entity(
+    tableName = "worksheets",
+    indices = [Index(value = ["updatedAt"])]
+)
 data class WorksheetEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -13,7 +17,13 @@ data class WorksheetEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "history")
+@Entity(
+    tableName = "history",
+    indices = [
+        Index(value = ["calculatorType", "createdAt"]),
+        Index(value = ["worksheetId"])
+    ]
+)
 data class HistoryEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val expression: String,

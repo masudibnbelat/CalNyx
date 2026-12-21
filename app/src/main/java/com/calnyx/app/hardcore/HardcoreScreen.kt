@@ -51,12 +51,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.ScreenRotation
+import com.calnyx.app.icons.ArrowDownward
+import com.calnyx.app.icons.ArrowUpward
+import com.calnyx.app.icons.ScreenRotation
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PowerSettingsNew
+import com.calnyx.app.icons.PowerSettingsNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -194,7 +193,7 @@ private fun ControlTab(
     // permission wait any more - the overlay enforces the mode
     // even without WRITE_SETTINGS, as long as overlay permission
     // is granted. The guard is refreshed too, so it tracks the
-    // new mode even before the next resume. Shared by all 4
+    // new mode even before the next resume. Shared by all 3
     // orientation cards below.
     fun applyOrientation(mode: String) {
         orientation = mode
@@ -318,11 +317,12 @@ private fun ControlTab(
                 }
             )
         }
-        // Screen Orientation - 4-IN-A-ROW (2026-11-22): Up / Down /
-        // Auto / Normal as 4 equal cards in one row. Normal had
-        // no card before, so the ball and this page disagreed.
-        // The old full-width Auto row card is gone - it looked
-        // unbalanced. Selected card = filled (inverted text),
+        // Screen Orientation - 3-IN-A-ROW: Up / Down / Normal
+        // as 3 equal cards in one row. The Auto card was removed
+        // (user request) - only these three modes exist now, and
+        // a previously saved "auto" reads back as "normal" (see
+        // MoanControlPrefs), so one card is always selected.
+        // Selected card = filled (inverted text),
         // others = card bg. Sob size minDim-er % - jekono
         // screen-e ar rotate korleo design vangbe na.
         Text("Screen Orientation", fontSize = (minDim * 0.033f).value.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurfaceVariant)
@@ -352,19 +352,6 @@ private fun ControlTab(
                 minDim = minDim,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { applyOrientation("down") }
-            )
-            OrientationModeCard(
-                label = "Auto",
-                icon = Icons.Default.Autorenew,
-                selected = orientation == "auto",
-                cardBg = cardBg,
-                cardBorder = cardBorder,
-                onPageColor = onPageColor,
-                selectedContent = colorScheme.background,
-                thumbBg = thumbBg,
-                minDim = minDim,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                onClick = { applyOrientation("auto") }
             )
             OrientationModeCard(
                 label = "Normal",
@@ -534,7 +521,7 @@ private fun PowerCard(
     }
 }
 
-// One big orientation mode card (Up / Down / Auto / Normal): icon circle on top,
+// One big orientation mode card (Up / Down / Normal): icon circle on top,
 // label below - same language as PowerCard. Selected = filled
 // (onPageColor bg, background text), unselected = card bg.
 @Composable

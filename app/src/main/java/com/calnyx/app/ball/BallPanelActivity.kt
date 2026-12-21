@@ -128,16 +128,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.FlashlightOff
-import androidx.compose.material.icons.filled.FlashlightOn
+import com.calnyx.app.icons.FiberManualRecord
+import com.calnyx.app.icons.FlashlightOff
+import com.calnyx.app.icons.FlashlightOn
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MusicNote
+import com.calnyx.app.icons.MusicNote
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.WarningAmber
+import com.calnyx.app.icons.PowerSettingsNew
+import com.calnyx.app.icons.ScreenRotation
+import com.calnyx.app.icons.Stop
+import com.calnyx.app.icons.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -197,11 +197,11 @@ class BallPanelActivity : ComponentActivity() {
         }
     }
     private var accessibilityOn by mutableStateOf(false)
-    // ROTATE 4-STATE (2026-11-22): the current rotate mode, one
-    // of "auto" | "up" | "down" | "normal". Read from the saved
+    // ROTATE 3-STATE: the current rotate mode, one
+    // of "up" | "down" | "normal" (Auto was removed). Read from the saved
     // mode on open, so the icon shows the real state even if
     // it was last changed from the Hardcore screen.
-    private var rotateMode by mutableStateOf("auto")
+    private var rotateMode by mutableStateOf("normal")
     // SCREEN RECORD SYNC (2026-11-21): true while a screen recording
     // runs, wherever it was started (ball panel or Third Eye screen).
     // The panel reads the live service state on open / resume, so a
@@ -233,11 +233,12 @@ class BallPanelActivity : ComponentActivity() {
     private val screenRecordLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+        val projectionData = result.data
+        if (result.resultCode == Activity.RESULT_OK && projectionData != null) {
             SpyScreenRecordService.start(
                 this,
                 result.resultCode,
-                result.data!!,
+                projectionData,
                 SpyService.savedMicEnabled(this),
                 SpyService.savedQuality(this)
             )
@@ -259,8 +260,8 @@ class BallPanelActivity : ComponentActivity() {
         }
         accessibilityOn = AppLockManager.isAccessibilityEnabled(this)
         rotateMode = OrientationService.getSavedMode(this)
-            .takeIf { it == "auto" || it == "up" || it == "down" || it == "normal" }
-            ?: "auto"
+            .takeIf { it == "up" || it == "down" || it == "normal" }
+            ?: "normal"
         isScreenRecording = SpyScreenRecordService.isRecording
         isScreenStarting = SpyScreenRecordService.isStarting
         // Torch: show the current state when the panel opens.
@@ -428,11 +429,11 @@ class BallPanelActivity : ComponentActivity() {
                                         onCard = onCard,
                                         cardBg = cardBg,
                                         minDim = minDim,
-                                        // Auto + Up + Down look "on"
+                                        // Up + Down look "on"
                                         // (inverted circle) with a
                                         // big letter in the middle:
-                                        // A = Auto, U = Up, D =
-                                        // Down. Normal looks "off"
+                                        // U = Up, D = Down.
+                                        // Normal looks "off"
                                         // - plain rotate icon, no
                                         // letter, circle not
                                         // inverted. The letter is
@@ -440,7 +441,6 @@ class BallPanelActivity : ComponentActivity() {
                                         // big enough to read.
                                         active = rotateMode != "normal",
                                         letter = when (rotateMode) {
-                                            "auto" -> "A"
                                             "up" -> "U"
                                             "down" -> "D"
                                             else -> null // "normal"
@@ -517,8 +517,8 @@ class BallPanelActivity : ComponentActivity() {
         // User may have just enabled Accessibility in Settings.
         accessibilityOn = AppLockManager.isAccessibilityEnabled(this)
         rotateMode = OrientationService.getSavedMode(this)
-            .takeIf { it == "auto" || it == "up" || it == "down" || it == "normal" }
-            ?: "auto"
+            .takeIf { it == "up" || it == "down" || it == "normal" }
+            ?: "normal"
         isScreenRecording = SpyScreenRecordService.isRecording
         isScreenStarting = SpyScreenRecordService.isStarting
     }
@@ -593,9 +593,10 @@ class BallPanelActivity : ComponentActivity() {
     }
 
     private fun doRotateToggle() {
-        // ROTATE 4-STATE (2026-11-22): one icon, four states,
+        // ROTATE 3-STATE: one icon, three states,
         // always the NEXT one from where it is now:
-        // Auto -> Up (0 deg) -> Down (180 deg) -> Normal -> Auto.
+        // Normal -> Up (0 deg) -> Down (180 deg) -> Normal.
+        // (Auto was removed - same three modes as Hardcore.)
         // Uses OrientationService, the same overlay-enforced
         // rotation as the Hardcore screen, so Up / Down hold
         // outside the app too. The panel STAYS OPEN: the letter
@@ -605,10 +606,9 @@ class BallPanelActivity : ComponentActivity() {
         // The guard is refreshed so it tracks the new mode -
         // without this it would keep watching the old one.
         val next = when (rotateMode) {
-            "auto" -> "up"
             "up" -> "down"
             "down" -> "normal"
-            else -> "auto" // "normal" -> "auto"
+            else -> "up" // "normal" -> "up"
         }
         if (OrientationService.apply(this, next)) {
             rotateMode = next
@@ -619,7 +619,6 @@ class BallPanelActivity : ComponentActivity() {
             Toast.makeText(
                 this,
                 when (next) {
-                    "auto" -> "Auto rotation"
                     "up" -> "Up 0 deg"
                     "down" -> "Down 180 deg"
                     else -> "Normal"

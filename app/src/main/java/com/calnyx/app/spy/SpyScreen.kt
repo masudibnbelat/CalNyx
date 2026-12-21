@@ -196,14 +196,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
+import com.calnyx.app.icons.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.Folder
+import com.calnyx.app.icons.FiberManualRecord
+import com.calnyx.app.icons.Folder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Videocam
+import com.calnyx.app.icons.Stop
+import com.calnyx.app.icons.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -314,8 +314,11 @@ fun SpyScreen(
     // refreshAll(). The folders grid reads these instead of
     // calling listVideosInFolder() + folderCount() (disk I/O)
     // for every folder on every recomposition.
-    var folderCovers by remember { mutableStateOf<Map<String, File?>>(folders.associateWith { SpyStore.listVideosInFolder(context, it).firstOrNull() }) }
-    var folderCounts by remember { mutableStateOf<Map<String, Int>>(folders.associateWith { SpyStore.folderCount(context, it) }) }
+    // Filled by refreshAll() on the IO thread (2026-12-21) -
+    // first composition no longer scans every folder on the
+    // main thread.
+    var folderCovers by remember { mutableStateOf<Map<String, File?>>(emptyMap()) }
+    var folderCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var currentFolder by remember { mutableStateOf<String?>(null) }
     var videos by remember { mutableStateOf<List<File>>(emptyList()) }
     var newFolderName by remember { mutableStateOf("") }
@@ -335,17 +338,32 @@ fun SpyScreen(
     // Compose Runtime 1.7+, this project is older.
     var damagedNames by remember { mutableStateOf<Set<String>>(emptySet()) }
 
+    // OPTIMIZATION (2026-12-21): the disk scan runs on IO and
+    // only the finished lists land on the main thread, so
+    // opening this page / finishing a recording never janks,
+    // however many videos are stored.
     fun refreshAll() {
-        folders = SpyStore.listFolders(context)
-        videos = if (currentFolder != null) {
-            SpyStore.listVideosInFolder(context, currentFolder!!)
-        } else {
-            emptyList()
+        val folderAtCall = currentFolder
+        scope.launch(Dispatchers.IO) {
+            val newFolders = SpyStore.listFolders(context)
+            val newVideos = if (folderAtCall != null) {
+                SpyStore.listVideosInFolder(context, folderAtCall)
+            } else {
+                emptyList()
+            }
+            val newCovers = newFolders.associateWith {
+                SpyStore.listVideosInFolder(context, it).firstOrNull()
+            }
+            val newCounts = newFolders.associateWith { SpyStore.folderCount(context, it) }
+            withContext(Dispatchers.Main) {
+                folders = newFolders
+                // Do not overwrite the list if the user already
+                // moved to another folder while scanning.
+                if (currentFolder == folderAtCall) videos = newVideos
+                folderCovers = newCovers
+                folderCounts = newCounts
+            }
         }
-        // Keep the remembered folder covers + counts in step -
-        // see the OPTIMIZATION note at the state declarations.
-        folderCovers = folders.associateWith { SpyStore.listVideosInFolder(context, it).firstOrNull() }
-        folderCounts = folders.associateWith { SpyStore.folderCount(context, it) }
     }
 
     fun openFolder(folder: String) {
@@ -356,7 +374,13 @@ fun SpyScreen(
         folderOptions = null
         folderToRename = null
         folderToDelete = null
-        videos = SpyStore.listVideosInFolder(context, folder)
+        videos = emptyList()
+        scope.launch(Dispatchers.IO) {
+            val loaded = SpyStore.listVideosInFolder(context, folder)
+            withContext(Dispatchers.Main) {
+                if (currentFolder == folder) videos = loaded
+            }
+        }
     }
 
     // MIC: Camera + Microphone are asked together, so a Spy video
@@ -388,8 +412,9 @@ fun SpyScreen(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         waitingProjection = false
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            SpyScreenRecordService.start(context, result.resultCode, result.data!!, micOn, quality)
+        val projectionData = result.data
+        if (result.resultCode == Activity.RESULT_OK && projectionData != null) {
+            SpyScreenRecordService.start(context, result.resultCode, projectionData, micOn, quality)
             note = null
         } else {
             note = "Screen recording was not allowed."
@@ -422,12 +447,17 @@ fun SpyScreen(
                 "Microphone permission was not given - this video will have no sound."
             }
         } else {
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.RECORD_AUDIO
-                )
+            // Notifications ride along on Android 13+ so the
+            // recording status notification can show; denied is
+            // fine, recording still runs.
+            val toAsk = mutableListOf(
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO
             )
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                toAsk.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            permissionLauncher.launch(toAsk.toTypedArray())
         }
     }
 
@@ -466,6 +496,8 @@ fun SpyScreen(
         }
     }
 
+    LaunchedEffect(Unit) { refreshAll() }
+
     LaunchedEffect(Unit) {
         var wasRecording = false
         while (true) {
@@ -483,10 +515,10 @@ fun SpyScreen(
             } else if (wasRecording) {
                 elapsedSec = 0L
                 refreshAll()
-                note = "Saved to Spy."
+                note = "Saved to Third Eye."
             }
             wasRecording = rec
-            delay(500)
+            delay(1000)
         }
     }
 

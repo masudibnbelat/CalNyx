@@ -7,7 +7,7 @@
 // FILE: app/src/main/java/com/calnyx/app/onboarding/OnboardingScreen.kt
 // NEW FILE - first-run introduction. Shows once, on the very first
 // open after install (NavGraph gates on OnboardingPrefs.isDone).
-// 7 steps, swipe is off - move with Next / Back / Skip only:
+// 6 steps, swipe or Next / Back / Skip:
 //   0 Welcome - app logo + name, what CalNyx is.
 //   1 Calculators - Normal, Scientific, CalTape, Converter,
 //     Base System, ICT, and how to use them.
@@ -15,16 +15,14 @@
 //   3 Moan, Hardcore & Network - sound, power, network, ball.
 //   4 Third Eye + Clipboard - secret camera and screen
 //     recording, clipboard history.
-//   5 Permissions - every permission the app needs, one by one.
-//     Each row has a Grant button; granting shows a check. The
-//     Next button stays DISABLED until every required permission
-//     is granted. Skip (top right) exits the whole introduction.
-//   6 Welcome - the word WELCOME in two big lines (WEL /
+//   5 Welcome - the word WELCOME in two big lines (WEL /
 //     COME), made of 6s and 9s: a field of generated digits
 //     dissolves into the word, then Start appears and opens
 //     the calculator.
-// English only, black / white only. The permission list comes from
-// OnboardingPermissions - the same list the About dialog shows.
+// English only, black / white only. NO permission page any more
+// (2026-12-21): nothing is asked on first open and Next is never
+// blocked. Each feature asks only when it is used; the full list
+// stays in the About dialog for anyone who wants to grant ahead.
 // UPDATED (2026-11-20): the feature lists now match the app as
 // it is today - six calculators (no Notepad), Moan / Hardcore /
 // Network (not Sound / Hardware), Third Eye (not Spy, now with
@@ -41,8 +39,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -74,26 +70,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Functions
+import com.calnyx.app.icons.Calculate
+import com.calnyx.app.icons.Computer
+import com.calnyx.app.icons.ContentPaste
+import com.calnyx.app.icons.Functions
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Numbers
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.SignalCellularAlt
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VolumeUp
+import com.calnyx.app.icons.Numbers
+import com.calnyx.app.icons.PowerSettingsNew
+import com.calnyx.app.icons.ReceiptLong
+import com.calnyx.app.icons.SignalCellularAlt
+import com.calnyx.app.icons.SwapHoriz
+import com.calnyx.app.icons.Visibility
+import com.calnyx.app.icons.VolumeUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -113,29 +105,21 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import com.calnyx.app.onboarding.AppPermission
-import com.calnyx.app.onboarding.OnboardingPermissions
-import com.calnyx.app.onboarding.PermissionKind
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.random.Random
 
-private const val PAGE_COUNT = 7
-private const val PAGE_PERMISSIONS = 5
-private const val PAGE_DONE = 6
+private const val PAGE_COUNT = 6
+private const val PAGE_DONE = 5
 
 @Composable
 fun OnboardingScreen(darkTheme: Boolean, onFinish: () -> Unit) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PAGE_COUNT })
     // THEME VARIABLES (2026-11-20): the old hardcoded palette
@@ -160,27 +144,7 @@ fun OnboardingScreen(darkTheme: Boolean, onFinish: () -> Unit) {
         }
     }
 
-    // Permission states, refreshed after every grant and every
-    // return from a Settings screen (ON_RESUME).
-    var permStates by remember { mutableStateOf(OnboardingPermissions.checkAll(context)) }
-    fun refreshPerms() {
-        permStates = OnboardingPermissions.checkAll(context)
-    }
-    val runtimeLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { refreshPerms() }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refreshPerms()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
     val page = pagerState.currentPage
-    val allRequiredDone = OnboardingPermissions.required().all { permStates[it.id] == true }
-    val nextEnabled = page != PAGE_PERMISSIONS || allRequiredDone
 
     // WELCOME REVEAL (2026-11-20): the final page is a field of
     // 6s and 9s that dissolves into the word WELCOME. The Start
@@ -196,27 +160,6 @@ fun OnboardingScreen(darkTheme: Boolean, onFinish: () -> Unit) {
         animationSpec = tween(durationMillis = 400),
         label = "startButton"
     )
-
-    fun toggle(permission: AppPermission, value: Boolean) {
-        OnboardingPermissions.setToggle(context, permission, value)
-        refreshPerms()
-    }
-
-    fun grant(permission: AppPermission) {
-        try {
-            if (permission.kind == PermissionKind.RUNTIME) {
-                if (permission.runtimePermissions.isNotEmpty()) {
-                    runtimeLauncher.launch(permission.runtimePermissions.toTypedArray())
-                } else {
-                    refreshPerms()
-                }
-            } else {
-                val intent = OnboardingPermissions.settingsIntent(context, permission)
-                if (intent != null) context.startActivity(intent)
-            }
-        } catch (_: Exception) {
-        }
-    }
 
     Column(
         modifier = Modifier.fillMaxSize()
@@ -259,7 +202,7 @@ fun OnboardingScreen(darkTheme: Boolean, onFinish: () -> Unit) {
 
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = false,
+            userScrollEnabled = true,
             modifier = Modifier.fillMaxWidth().weight(1f)
         ) { pagerPage ->
             // The final page is NOT inside the scrolling Column:
@@ -287,15 +230,6 @@ fun OnboardingScreen(darkTheme: Boolean, onFinish: () -> Unit) {
                         2 -> BlackHolePage(onPageColor, thumbBg)
                         3 -> SoundHardwarePage(onPageColor, thumbBg)
                         4 -> SpyClipboardPage(onPageColor, thumbBg)
-                        5 -> PermissionsPage(
-                            onPageColor = onPageColor,
-                            cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            permStates = permStates,
-                            allRequiredDone = allRequiredDone,
-                            onGrant = ::grant,
-                            onToggle = ::toggle
-                        )
                     }
                 }
             }
@@ -335,10 +269,9 @@ fun OnboardingScreen(darkTheme: Boolean, onFinish: () -> Unit) {
                 modifier = Modifier.clip(RoundedCornerShape(16.dp))
                     .alpha(startButtonAlpha)
                     .background(
-                        if (nextEnabled) onPageColor
-                        else onPageColor.copy(alpha = 0.25f)
+                        onPageColor
                     )
-                    .clickable(enabled = nextEnabled && (page != PAGE_DONE || welcomeRevealDone)) {
+                    .clickable(enabled = page != PAGE_DONE || welcomeRevealDone) {
                         if (page == PAGE_DONE) {
                             onFinish()
                         } else {
@@ -469,7 +402,7 @@ private fun WelcomePage(onPageColor: Color, thumbBg: Color, cardBg: Color, cardB
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Spacer(modifier = Modifier.height(24.dp))
-        AppIconImage(size = 96.dp, bgColor = onPageColor, fgColor = cardBg)
+        AppIconImage(size = 88.dp, bgColor = onPageColor, fgColor = cardBg)
         Text(
             text = "Welcome to CalNyx",
             fontSize = 28.sp,
@@ -499,7 +432,12 @@ private fun WelcomePage(onPageColor: Color, thumbBg: Color, cardBg: Color, cardB
                 color = onPageColor
             )
             Text(
-                text = "Six calculators, a hidden vault for your private photos and videos, an app lock, sound and power controls, a floating ball, secret camera and screen recording, live screen sharing to any browser, and a clipboard history - all in one app.",
+                text = "Six calculators, a hidden vault for your private photos and videos, an app lock, sound and power controls, a floating ball, camera and screen recording, and a clipboard history - all in one app.",
+                fontSize = 14.sp,
+                color = onPageColor.copy(alpha = 0.8f)
+            )
+            Text(
+                text = "No permissions are asked now. A feature asks only when you use it.",
                 fontSize = 14.sp,
                 color = onPageColor.copy(alpha = 0.8f)
             )
@@ -542,7 +480,7 @@ private fun SoundHardwarePage(onPageColor: Color, thumbBg: Color) {
     PageSubtitle("Your phone's controls, from inside the calculator.", onPageColor)
     FeatureRow(Icons.Default.VolumeUp, "Moan", "Ringer modes and Media, Ringtone, Alarm and Call volumes.", onPageColor, thumbBg)
     FeatureRow(Icons.Default.PowerSettingsNew, "Hardcore", "Power menu, Lock screen, screen orientation and the floating ball.", onPageColor, thumbBg)
-    FeatureRow(Icons.Default.SignalCellularAlt, "Network", "Network switcher, live screen sharing to any browser, and Open in WhatsApp.", onPageColor, thumbBg)
+    FeatureRow(Icons.Default.SignalCellularAlt, "Network", "Network switcher and Open in WhatsApp.", onPageColor, thumbBg)
     PageSubtitle("The ball never opens the app by itself - tap it and only its small panel opens.", onPageColor)
 }
 
@@ -759,7 +697,7 @@ private fun FinalWelcomePage(
         }
         val progress by animateFloatAsState(
             targetValue = if (started) 1f else 0f,
-            animationSpec = tween(durationMillis = 2600, easing = LinearEasing),
+            animationSpec = tween(durationMillis = 1600, easing = LinearEasing),
             label = "welcomeReveal"
         )
         LaunchedEffect(progress, started) {
@@ -818,190 +756,5 @@ private fun FinalWelcomePage(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun PermissionsPage(
-    onPageColor: Color,
-    cardBg: Color,
-    cardBorder: Color,
-    permStates: Map<String, Boolean>,
-    allRequiredDone: Boolean,
-    onGrant: (AppPermission) -> Unit,
-    onToggle: (AppPermission, Boolean) -> Unit
-) {
-    PageTitle("Permissions", onPageColor)
-    PageSubtitle(
-        "CalNyx needs these to work. Grant each one - Next unlocks when everything required is granted. You can check this list later in About this app.",
-        onPageColor
-    )
-    var notificationsKeptOn by remember { mutableStateOf(false) }
-    OnboardingPermissions.all().forEach { permission ->
-        val granted = permStates[permission.id] == true
-        val isStop = permission.id == OnboardingPermissions.ID_STOP_NOTIFICATIONS
-        val isToggle = permission.kind == PermissionKind.TOGGLE
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(cardBg)
-                .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier.size(44.dp).clip(CircleShape)
-                        .background(if (granted) onPageColor else cardBorder),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (granted) {
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = null,
-                            tint = cardBg,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    } else {
-                        Icon(
-                            permission.icon,
-                            contentDescription = null,
-                            tint = onPageColor,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = permission.title,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = onPageColor
-                        )
-                        if (permission.optional) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Optional",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = onPageColor.copy(alpha = 0.6f)
-                            )
-                        }
-                    }
-                    Text(
-                        text = permission.description,
-                        fontSize = 13.sp,
-                        color = onPageColor.copy(alpha = 0.75f)
-                    )
-                }
-            }
-            // TOGGLE items get a black / white Switch, never a
-            // Grant button. The Switch is B/W only - no M3 purple.
-            if (isToggle) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (granted) "Hidden" else "Showing",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = onPageColor.copy(alpha = 0.75f),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = granted,
-                        onCheckedChange = { onToggle(permission, it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = cardBg,
-                            checkedTrackColor = onPageColor,
-                            uncheckedThumbColor = onPageColor,
-                            uncheckedTrackColor = cardBorder
-                        )
-                    )
-                }
-            }
-            if (!granted && !isStop && !isToggle) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(onPageColor)
-                        .clickable { onGrant(permission) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Grant",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = cardBg
-                    )
-                }
-            }
-            if (isStop && !granted) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.weight(1f).height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(onPageColor)
-                            .clickable { onGrant(permission) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Turn off",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = cardBg
-                        )
-                    }
-                    Box(
-                        modifier = Modifier.weight(1f).height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, onPageColor, RoundedCornerShape(12.dp))
-                            .clickable { notificationsKeptOn = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Keep on",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = onPageColor
-                        )
-                    }
-                }
-            }
-            if (isStop && notificationsKeptOn && !granted) {
-                Text(
-                    text = "Notifications stay on. You can turn them off later from About this app.",
-                    fontSize = 13.sp,
-                    color = onPageColor.copy(alpha = 0.75f)
-                )
-            }
-        }
-    }
-    if (allRequiredDone) {
-        Text(
-            text = "All required permissions granted - tap Next.",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = onPageColor,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-    } else {
-        Text(
-            text = "Grant the remaining permissions to continue, or tap Skip to finish the introduction.",
-            fontSize = 14.sp,
-            color = onPageColor.copy(alpha = 0.75f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }

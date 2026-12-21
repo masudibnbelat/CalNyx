@@ -70,18 +70,18 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Backspace
+import com.calnyx.app.icons.Backspace
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CloseFullscreen
-import androidx.compose.material.icons.filled.ContentCopy
+import com.calnyx.app.icons.CloseFullscreen
+import com.calnyx.app.icons.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
+import com.calnyx.app.icons.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Redo
-import androidx.compose.material.icons.filled.Undo
+import com.calnyx.app.icons.OpenInFull
+import com.calnyx.app.icons.PictureAsPdf
+import com.calnyx.app.icons.Redo
+import com.calnyx.app.icons.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -266,18 +266,9 @@ fun CalTapeCalculatorScreen(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // topInsetPct (% - height-er 2.8%) niche BoxWithConstraints-e hobe.
 
-    // The strip total counts up/down to its new value instead of
-    // jumping; at rest it snaps to the exact Double.
-    val animatedTotal by animateFloatAsState(
-        targetValue = total.toFloat(),
-        animationSpec = tween(400, easing = FastOutSlowInEasing),
-        label = "stripTotalCount"
-    )
-    val shownTotal = if (abs(animatedTotal - total.toFloat()) < 0.01f) {
-        total
-    } else {
-        animatedTotal.toDouble()
-    }
+    // No counting/spin animation: the strip total shows its
+    // exact value instantly (user request).
+    val shownTotal = total
 
     LaunchedEffect(feedback) {
         if (feedback != null) {

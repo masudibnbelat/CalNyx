@@ -66,7 +66,7 @@ class OrientationService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
-    private var currentMode: String = "auto"
+    private var currentMode: String = "normal"
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -94,7 +94,7 @@ class OrientationService : Service() {
             return START_NOT_STICKY
         }
         if (action == ACTION_SET_ORIENTATION) {
-            val mode = intent.getStringExtra(EXTRA_MODE) ?: "auto"
+            val mode = intent.getStringExtra(EXTRA_MODE) ?: "normal"
             applyOrientation(mode)
         } else {
             // Restarted by the system (START_STICKY) or started
@@ -122,15 +122,21 @@ class OrientationService : Service() {
             } catch (_: Exception) {
             }
         }
-        startForeground(NOTIF_ID, buildNotification(currentMode))
+        try {
+            startForeground(NOTIF_ID, buildNotification(currentMode))
+        } catch (_: Exception) {
+            // Foreground start refused (background / OEM rule):
+            // stop instead of crashing the whole app. The saved
+            // mode is re-applied next time the app opens.
+            stopSelf()
+        }
     }
 
     private fun buildNotification(mode: String): Notification {
         val label = when (mode) {
             "up" -> "Up (0°)"
             "down" -> "Down (180°)"
-            "normal" -> "Normal"
-            else -> "Auto"
+            else -> "Normal"
         }
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val pending = launchIntent?.let {
@@ -160,7 +166,13 @@ class OrientationService : Service() {
     // The core enforcement. Writes the system setting (if
     // allowed) AND adds / updates / removes the 0x0 overlay
     // whose screenOrientation forces the whole display.
-    private fun applyOrientation(mode: String) {
+    private fun applyOrientation(rawMode: String) {
+        // Auto mode removed: anything that is not Up/Down is Normal.
+        val mode = when (rawMode) {
+            "up" -> "up"
+            "down" -> "down"
+            else -> "normal"
+        }
         currentMode = mode
         activeOrientation = mode
         // Persist so it survives app restarts and reboots.
@@ -275,7 +287,7 @@ class OrientationService : Service() {
         var isServiceActive: Boolean = false
             private set
 
-        var activeOrientation: String = "auto"
+        var activeOrientation: String = "normal"
             private set
 
         fun getSavedMode(context: Context): String =
@@ -289,7 +301,14 @@ class OrientationService : Service() {
         // enforced (system setting written and/or overlay
         // started), false if neither permission is available -
         // the mode is still saved, but nothing enforces it yet.
-        fun apply(context: Context, mode: String): Boolean {
+        fun apply(context: Context, rawMode: String): Boolean {
+            // Auto mode removed: anything that is not Up/Down
+            // (including a legacy saved "auto") becomes Normal.
+            val mode = when (rawMode) {
+                "up" -> "up"
+                "down" -> "down"
+                else -> "normal"
+            }
             // NORMAL (2026-11-22): save it, write the system
             // setting to 0 deg + auto-rotate OFF (this is what
             // puts the screen back to 0 after Down - removing

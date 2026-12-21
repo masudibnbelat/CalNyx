@@ -19,7 +19,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
-            var darkTheme by remember { mutableStateOf(systemDarkTheme) }
+            // Start in the saved mode directly (2026-12-21): no
+            // first-frame flip from system to saved theme.
+            var darkTheme by remember {
+                mutableStateOf(ThemePrefs.isDarkTheme(this@MainActivity, systemDarkTheme))
+            }
 
             CalNyxTheme(darkTheme = darkTheme) {
                 CalNyxNavGraph(

@@ -32,12 +32,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Alarm
+import com.calnyx.app.icons.Alarm
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
+import com.calnyx.app.icons.MusicNote
+import com.calnyx.app.icons.Vibration
+import com.calnyx.app.icons.VolumeOff
+import com.calnyx.app.icons.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment

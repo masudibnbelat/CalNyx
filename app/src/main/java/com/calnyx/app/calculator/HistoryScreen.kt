@@ -127,7 +127,7 @@ fun HistoryScreen(
                                 modifier = Modifier.padding(vertical = dayPadV)
                             )
                         }
-                        items(dayItems) { item ->
+                        items(dayItems, key = { it.id }) { item ->
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()

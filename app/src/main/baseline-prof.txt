@@ -1,0 +1,77 @@
+# Baseline Profile (2026-12-21), hand-written for the startup
+# path: Application -> MainActivity -> theme -> navigation ->
+# first calculator / welcome, plus the icons those screens
+# show. HSPL = hot, startup, post-startup. Regenerate with a
+# Macrobenchmark BaselineProfileRule run when possible and
+# replace this file with the generated one.
+HSPLcom/calnyx/app/core/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/calnyx/app/core/CalNyxApp;
+HSPLcom/calnyx/app/core/MainActivity;
+HSPLcom/calnyx/app/core/ThemePrefs;
+HSPLcom/calnyx/app/navigation/NavGraphKt;
+HSPLcom/calnyx/app/navigation/Screen;
+HSPLcom/calnyx/app/navigation/NavStateEntity;
+HSPLcom/calnyx/app/theme/ThemeKt;
+HSPLcom/calnyx/app/theme/ColorKt;
+HSPLcom/calnyx/app/theme/TypeKt;
+HSPLcom/calnyx/app/calculator/NormalCalculatorScreenKt;
+HSPLcom/calnyx/app/calculator/CalculatorViewModel;
+HSPLcom/calnyx/app/onboarding/OnboardingScreenKt;
+HSPLcom/calnyx/app/onboarding/OnboardingPrefs;
+HSPLcom/calnyx/app/data/AppDatabase;
+HSPLcom/calnyx/app/data/CalNyxRepository;
+HSPLcom/calnyx/app/icons/AccessibilityNewKt;
+HSPLcom/calnyx/app/icons/AlarmKt;
+HSPLcom/calnyx/app/icons/ArrowDownwardKt;
+HSPLcom/calnyx/app/icons/ArrowUpwardKt;
+HSPLcom/calnyx/app/icons/BackspaceKt;
+HSPLcom/calnyx/app/icons/BatteryChargingFullKt;
+HSPLcom/calnyx/app/icons/CalculateKt;
+HSPLcom/calnyx/app/icons/CameraAltKt;
+HSPLcom/calnyx/app/icons/CloseFullscreenKt;
+HSPLcom/calnyx/app/icons/ComputerKt;
+HSPLcom/calnyx/app/icons/ContentCopyKt;
+HSPLcom/calnyx/app/icons/ContentPasteKt;
+HSPLcom/calnyx/app/icons/CropLandscapeKt;
+HSPLcom/calnyx/app/icons/DarkModeKt;
+HSPLcom/calnyx/app/icons/DeleteSweepKt;
+HSPLcom/calnyx/app/icons/DescriptionKt;
+HSPLcom/calnyx/app/icons/DownloadKt;
+HSPLcom/calnyx/app/icons/EmojiEmotionsKt;
+HSPLcom/calnyx/app/icons/ErrorOutlineKt;
+HSPLcom/calnyx/app/icons/FiberManualRecordKt;
+HSPLcom/calnyx/app/icons/FlashlightOffKt;
+HSPLcom/calnyx/app/icons/FlashlightOnKt;
+HSPLcom/calnyx/app/icons/FolderKt;
+HSPLcom/calnyx/app/icons/FunctionsKt;
+HSPLcom/calnyx/app/icons/HistoryKt;
+HSPLcom/calnyx/app/icons/ImageKt;
+HSPLcom/calnyx/app/icons/LanguageKt;
+HSPLcom/calnyx/app/icons/LayersKt;
+HSPLcom/calnyx/app/icons/LightModeKt;
+HSPLcom/calnyx/app/icons/MicKt;
+HSPLcom/calnyx/app/icons/MusicNoteKt;
+HSPLcom/calnyx/app/icons/NotificationsOffKt;
+HSPLcom/calnyx/app/icons/NumbersKt;
+HSPLcom/calnyx/app/icons/OpenInFullKt;
+HSPLcom/calnyx/app/icons/PaletteKt;
+HSPLcom/calnyx/app/icons/PhotoLibraryKt;
+HSPLcom/calnyx/app/icons/PictureAsPdfKt;
+HSPLcom/calnyx/app/icons/PowerSettingsNewKt;
+HSPLcom/calnyx/app/icons/RadioButtonUncheckedKt;
+HSPLcom/calnyx/app/icons/ReceiptLongKt;
+HSPLcom/calnyx/app/icons/RedoKt;
+HSPLcom/calnyx/app/icons/ScreenRotationKt;
+HSPLcom/calnyx/app/icons/SignalCellularAltKt;
+HSPLcom/calnyx/app/icons/StopKt;
+HSPLcom/calnyx/app/icons/SwapHorizKt;
+HSPLcom/calnyx/app/icons/SystemUpdateKt;
+HSPLcom/calnyx/app/icons/UndoKt;
+HSPLcom/calnyx/app/icons/UpdateKt;
+HSPLcom/calnyx/app/icons/VibrationKt;
+HSPLcom/calnyx/app/icons/VideocamKt;
+HSPLcom/calnyx/app/icons/VisibilityKt;
+HSPLcom/calnyx/app/icons/VisibilityOffKt;
+HSPLcom/calnyx/app/icons/VolumeOffKt;
+HSPLcom/calnyx/app/icons/VolumeUpKt;
+HSPLcom/calnyx/app/icons/WarningAmberKt;

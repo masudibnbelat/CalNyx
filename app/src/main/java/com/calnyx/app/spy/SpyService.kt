@@ -120,19 +120,48 @@ class SpyService : Service() {
         }
 
         fun start(context: Context, facing: Int) {
+            // No camera permission = do not start at all. Starting
+            // a foreground service and then stopSelf() without
+            // startForeground() makes Android kill the app
+            // (RemoteServiceException) - a whole-app crash.
+            if (ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.CAMERA
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
             saveFacing(context, facing)
             val intent = Intent(context, SpyService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_FACING, facing)
             }
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+                // Foreground-service start refused (background
+                // restriction / OEM rule): never crash for this.
+            }
         }
 
         fun stop(context: Context) {
+            // Only a running recording needs the stop intent.
+            // Creating the service just to stop it never called
+            // startForeground(), so Android killed the app.
+            if (!isRecording && !isStarting) return
             val intent = Intent(context, SpyService::class.java).apply {
                 action = ACTION_STOP
             }
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                // Already running as a foreground service: a plain
+                // startService only delivers the intent.
+                context.startService(intent)
+            } catch (_: Exception) {
+                try {
+                    ContextCompat.startForegroundService(context, intent)
+                } catch (_: Exception) {
+                    try { context.stopService(intent) } catch (_: Exception) {}
+                }
+            }
         }
     }
 
@@ -205,6 +234,22 @@ class SpyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // CRASH FIX (2026-12-21): every start of this service is
+        // a foreground-service start, so go foreground FIRST,
+        // whatever the action (start, stop from the notification,
+        // or a restart with no intent). Returning / stopSelf()
+        // without startForeground() makes Android kill the
+        // whole app process a few seconds later.
+        // Keep the microphone type only if this recording
+        // really uses it (adding it on a background Stop could
+        // be refused and lose the recording).
+        val micDesired = if (intent?.action == ACTION_STOP) recordAudio
+            else savedMicEnabled(this)
+        if (!ensureForeground(micDesired)) {
+            isStarting = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_START -> {
                 val facing = intent.getIntExtra(EXTRA_FACING, savedFacing(this))
@@ -212,6 +257,14 @@ class SpyService : Service() {
                 startRecording(facing)
             }
             ACTION_STOP -> stopRecording()
+            else -> {
+                // Restart with no/unknown action: nothing to
+                // record, do not linger in the foreground.
+                if (!isRecording && !isStarting) {
+                    try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+                    stopSelf()
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -236,11 +289,46 @@ class SpyService : Service() {
             ?: target
     }
 
+    // Go foreground with the camera type (plus microphone only
+    // when audio will really record). Never throws: a refused
+    // startForeground must stop this service, not crash the app.
+    private fun ensureForeground(micDesired: Boolean): Boolean {
+        val mic = micDesired && ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fgsType = if (mic &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                }
+                startForeground(NOTIF_ID, buildNotification(), fgsType)
+            } else {
+                @Suppress("DEPRECATION")
+                startForeground(NOTIF_ID, buildNotification())
+            }
+            true
+        } catch (_: Exception) {
+            try {
+                @Suppress("DEPRECATION")
+                startForeground(NOTIF_ID, buildNotification())
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
     private fun startRecording(facing: Int) {
         if (isRecording || isStarting) return
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA)
             != PackageManager.PERMISSION_GRANTED
         ) {
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             stopSelf()
             return
         }
@@ -254,21 +342,10 @@ class SpyService : Service() {
             this, android.Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         isStarting = true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Microphone type only when actually recording audio
-            // (and only on Android 11+, where the mic type
-            // exists). Camera-only otherwise.
-            val fgsType = if (recordAudio &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-            ) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            }
-            startForeground(NOTIF_ID, buildNotification(), fgsType)
-        } else {
-            startForeground(NOTIF_ID, buildNotification())
+        if (!ensureForeground(recordAudio)) {
+            isStarting = false
+            stopSelf()
+            return
         }
         // Heavy work OFF the main thread from here on.
         val thread = HandlerThread("SpyCamera").apply { start() }

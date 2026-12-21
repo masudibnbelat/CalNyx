@@ -165,14 +165,30 @@ class SpyScreenRecordService : Service() {
                 putExtra("micOn", micOn)
                 putExtra("quality", quality)
             }
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+                // Foreground-service start refused: never crash.
+            }
         }
 
         fun stop(context: Context) {
+            // Only a running recording needs the stop intent.
+            // Creating the service just to stop it never called
+            // startForeground(), so Android killed the app.
+            if (!isRecording && !isStarting) return
             val intent = Intent(context, SpyScreenRecordService::class.java).apply {
                 action = ACTION_STOP
             }
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+                try {
+                    ContextCompat.startForegroundService(context, intent)
+                } catch (_: Exception) {
+                    try { context.stopService(intent) } catch (_: Exception) {}
+                }
+            }
         }
 
         // Pick a drawing tool (or NONE to turn drawing off).
@@ -283,6 +299,25 @@ class SpyScreenRecordService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // CRASH FIX (2026-12-21): go foreground FIRST for the
+        // start/stop actions (both arrive as foreground-service
+        // starts, e.g. the notification Stop button). Tool
+        // intents arrive via plain startService while already
+        // foreground, so they skip this. Returning / stopSelf()
+        // without startForeground() after a foreground start
+        // makes Android kill the whole app process.
+        if (intent?.action == ACTION_START || intent?.action == ACTION_STOP) {
+            // Keep the microphone type only if this recording
+            // really uses it (adding it on a background Stop
+            // could be refused and lose the recording).
+            val micDesired = if (intent.action == ACTION_STOP) recordAudio
+                else intent.getBooleanExtra("micOn", true)
+            if (!ensureForeground(micDesired)) {
+                isStarting = false
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 stopRecording()
@@ -345,6 +380,41 @@ class SpyScreenRecordService : Service() {
         return Size(maxOf(outW, 2), maxOf(outH, 2))
     }
 
+    // Go foreground with the mediaProjection type (plus
+    // microphone only when audio will really record). Never
+    // throws: a refused startForeground must stop this
+    // service, not crash the app.
+    private fun ensureForeground(micDesired: Boolean): Boolean {
+        val mic = micDesired && ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fgsType = if (mic &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                }
+                startForeground(NOTIF_ID, buildNotification(), fgsType)
+            } else {
+                @Suppress("DEPRECATION")
+                startForeground(NOTIF_ID, buildNotification())
+            }
+            true
+        } catch (_: Exception) {
+            try {
+                @Suppress("DEPRECATION")
+                startForeground(NOTIF_ID, buildNotification())
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
     private fun startRecording(intent: Intent) {
         if (isRecording || isStarting) return
         // Pick up the saved drawing colour (the toolbar may
@@ -358,6 +428,7 @@ class SpyScreenRecordService : Service() {
             intent.getParcelableExtra("resultData")
         }
         if (resultCode != Activity.RESULT_OK || data == null) {
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             stopSelf()
             return
         }
@@ -371,29 +442,12 @@ class SpyScreenRecordService : Service() {
             ) == PackageManager.PERMISSION_GRANTED
         isStarting = true
         // Foreground FIRST (Android 14 rule: the mediaProjection
-        // type must be active before getMediaProjection).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (recordAudio &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-            ) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            }
-            try {
-                startForeground(NOTIF_ID, buildNotification(), fgsType)
-            } catch (_: Exception) {
-                try {
-                    startForeground(NOTIF_ID, buildNotification())
-                } catch (_: Exception) {
-                }
-            }
-        } else {
-            try {
-                startForeground(NOTIF_ID, buildNotification())
-            } catch (_: Exception) {
-            }
+        // type must be active before getMediaProjection). If it
+        // is refused, stop this service instead of crashing.
+        if (!ensureForeground(recordAudio)) {
+            isStarting = false
+            stopSelf()
+            return
         }
         // Heavy work OFF the main thread from here on.
         val thread = HandlerThread("ScreenRecord").apply { start() }

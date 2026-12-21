@@ -52,7 +52,10 @@ class ClipboardService : Service() {
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         scope.launch {
             val result = try {
-                ClipboardCapture.saveNow(applicationContext)
+                // Background caller: a hidden clip must come back
+                // BLOCKED (not EMPTY) so the capture activity is
+                // launched below. See ClipboardCapture.saveNow.
+                ClipboardCapture.saveNow(applicationContext, assumeFocused = false)
             } catch (_: Exception) {
                 SaveResult.BLOCKED
             }
@@ -66,7 +69,13 @@ class ClipboardService : Service() {
         super.onCreate()
         repository = ClipboardRepository(applicationContext)
         createChannel()
-        startAsForeground()
+        if (!startAsForeground()) {
+            // Foreground start refused: stop now. Staying alive
+            // without startForeground() after a foreground
+            // start makes Android kill the whole app.
+            stopSelf()
+            return
+        }
         clipboardManager =
             getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboardManager?.addPrimaryClipChangedListener(clipListener)
@@ -112,7 +121,7 @@ class ClipboardService : Service() {
         }
     }
 
-    private fun startAsForeground() {
+    private fun startAsForeground(): Boolean {
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Clipboard running")
             .setContentText("Copied text and images are saved in CalNyx")
@@ -120,21 +129,34 @@ class ClipboardService : Service() {
             .setOngoing(true)
             .build()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Android 14+/15: dataSync foreground services are
+                // time-limited (about 6 hours a day on Android 15)
+                // and then stopped by the system - the clipboard
+                // listener silently died. specialUse has no such
+                // limit and is what the ball / orientation
+                // services in this app already use.
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 )
             } else {
+                // Android 10-13: the manifest declares specialUse
+                // (an Android 14+ type), so asking for dataSync
+                // here mismatched the manifest and could be
+                // refused. Plain startForeground is correct
+                // before Android 14.
                 @Suppress("DEPRECATION")
                 startForeground(NOTIFICATION_ID, notification)
             }
+            return true
         } catch (_: Exception) {
-            // Android 13+ POST_NOTIFICATIONS denied, or a device
-            // restriction: never crash for this. The listener
-            // above still runs while the process is alive, and
-            // AppLockService (already running) re-triggers capture.
+            // Device restriction refused the foreground start.
+            // The caller stops the service; AppLockService
+            // (already running) still re-triggers capture, and
+            // the Clipboard screen restarts this on open.
+            return false
         }
     }
 
@@ -171,7 +193,9 @@ class ClipboardService : Service() {
             val appContext = context.applicationContext
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 try {
-                    ClipboardCapture.saveNow(appContext)
+                    // Called from the Clipboard screen while CalNyx
+                    // is in front, so an empty clip really is empty.
+                    ClipboardCapture.saveNow(appContext, assumeFocused = true)
                 } catch (_: Exception) {
                 }
             }

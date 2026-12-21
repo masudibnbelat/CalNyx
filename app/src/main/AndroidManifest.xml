@@ -92,6 +92,12 @@
 <!--   in Settings, or the service never runs. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- PERMISSION CLEANUP (2026-12-21): VIBRATE, READ_PHONE_STATE
+         and FOREGROUND_SERVICE_DATA_SYNC removed - no feature uses
+         them (Clipboard runs as specialUse). Every permission left
+         below is used by a feature and is asked for only when that
+         feature is used, never all at once on first open. -->
+
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Auto update check: lets the app see whether WiFi / mobile
          data is up. Normal permission, no runtime prompt. -->
@@ -99,16 +105,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- CLIPBOARD (NEW): Android 14+ needs this for dataSync type. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <!-- SCREEN RECORD (2026-11-20): MediaProjection foreground
@@ -261,24 +263,7 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
 
-        <!-- Screen Stream (2026-11-21): live screen streaming to any
-             browser via the relay server. MediaProjection foreground
-             service - captures the screen and sends JPEG frames over
-             WebSocket. Not exported - only this app starts it.
-             No new permission: FOREGROUND_SERVICE_MEDIA_PROJECTION
-             is already declared above. -->
-        <service
-            android:name=".thirdeye.ScreenStreamService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
 
-        <!-- Camera Live (2026-11-21): 1-to-1 camera sharing via the relay.
-             Camera2 foreground service - captures front/back camera and
-             sends JPEG frames over WebSocket. Not exported. -->
-        <service
-            android:name=".thirdeye.CameraLiveService"
-            android:exported="false"
-            android:foregroundServiceType="camera" />
 
         <!-- Screen recording toolbar (NEW): transparent Compose
              Activity, opens from the floating ball (or the mini
@@ -299,7 +284,11 @@
         <service
             android:name=".clipboard.ClipboardService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Clipboard auto-save listener that saves copied text and images" />
+        </service>
 
         <!-- Clipboard (NEW): restart the clipboard listener after
              a reboot, so auto-save resumes without opening the app. -->

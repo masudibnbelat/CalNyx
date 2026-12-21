@@ -466,7 +466,9 @@ class AppLockService : AccessibilityService() {
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         clipScope.launch {
             val result = try {
-                ClipboardCapture.saveNow(this@AppLockService)
+                // Background caller: hidden clip = BLOCKED, so the
+                // capture activity launches. See ClipboardCapture.
+                ClipboardCapture.saveNow(this@AppLockService, assumeFocused = false)
             } catch (_: Exception) {
                 SaveResult.BLOCKED
             }

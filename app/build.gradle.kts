@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    // No org.jetbrains.kotlin.android: AGP 9 has built-in Kotlin.
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
@@ -38,7 +38,10 @@ val appVersionCode: Int = gitText("rev-list", "--count", "HEAD").toIntOrNull() ?
 
 android {
     namespace = "com.calnyx.app"
-    compileSdk = 35
+    // Latest libraries require compileSdk 37 (checked from
+    // their AAR metadata, 2026-12-21). targetSdk stays 35 so
+    // runtime behaviour does not change with this update.
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.calnyx.app"
@@ -46,6 +49,10 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+
+        // English only (2026-12-21): drop the hundreds of
+        // library translations from the APK.
+        resConfigs("en")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -71,8 +78,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 
     buildFeatures {
@@ -87,41 +96,37 @@ android {
 }
 
 dependencies {
-    // Core
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.activity:activity-compose:1.9.3")
+    // All versions pinned explicitly - no Compose BOM
+    // (2026-12-21). Latest stable of each, checked against
+    // Google Maven / Maven Central on 2026-12-21.
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.activity:activity-compose:1.13.1")
 
-    // Compose
-    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    // Compose (explicit versions instead of the BOM)
+    implementation("androidx.compose.ui:ui:1.13.1")
+    implementation("androidx.compose.ui:ui-graphics:1.13.1")
+    implementation("androidx.compose.material3:material3:1.5.0")
+    // Core icons only: the 55 extended icons the app uses are
+    // vendored in com.calnyx.app.icons.
+    implementation("androidx.compose.material:material-icons-core:1.7.8")
 
     // Navigation
-    implementation("androidx.navigation:navigation-compose:2.8.3")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
 
     // ViewModel
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
 
     // Room
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
 
     // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
-    // Screen Stream (2026-11-21): WebSocket client for the relay server
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-
-    // Math expression evaluator
+    // Math expression evaluator (0.4.8 is still the latest)
     implementation("net.objecthunter:exp4j:0.4.8")
-
-    // Debug
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

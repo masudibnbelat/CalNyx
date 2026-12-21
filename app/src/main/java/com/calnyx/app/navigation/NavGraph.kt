@@ -201,29 +201,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Calculate
+import com.calnyx.app.icons.Calculate
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Calculate
+import com.calnyx.app.icons.Computer
+import com.calnyx.app.icons.ContentPaste
+import com.calnyx.app.icons.DarkMode
+import com.calnyx.app.icons.Language
+import com.calnyx.app.icons.Calculate
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Functions
-import androidx.compose.material.icons.filled.History
+import com.calnyx.app.icons.Functions
+import com.calnyx.app.icons.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LightMode
+import com.calnyx.app.icons.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.Numbers
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.SignalCellularAlt
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Update
+import com.calnyx.app.icons.PowerSettingsNew
+import com.calnyx.app.icons.Visibility
+import com.calnyx.app.icons.Videocam
+import com.calnyx.app.icons.VolumeUp
+import com.calnyx.app.icons.Numbers
+import com.calnyx.app.icons.ReceiptLong
+import com.calnyx.app.icons.SignalCellularAlt
+import com.calnyx.app.icons.SwapHoriz
+import com.calnyx.app.icons.Update
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -253,9 +253,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -295,7 +292,6 @@ import com.calnyx.app.moan.MoanControlPrefs
 import com.calnyx.app.navigation.NavStateDatabase
 import com.calnyx.app.navigation.NavStateEntity
 import com.calnyx.app.spy.SpyScreen
-import com.calnyx.app.thirdeye.ThirdEyeScreen
 import com.calnyx.app.applock.AppLockScreen
 import com.calnyx.app.hardcore.HardcoreScreen
 import com.calnyx.app.moan.MoanScreen
@@ -311,7 +307,6 @@ import com.calnyx.app.calculator.BaseSystemCalculatorScreen
 import com.calnyx.app.calculator.ScientificCalculatorScreen
 import com.calnyx.app.blackhole.BlackHoleScreen
 import com.calnyx.app.blackhole.BlackHoleSetupScreen
-import com.calnyx.app.update.AppUpdateManager
 import com.calnyx.app.update.UpdateDialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -361,10 +356,20 @@ sealed class Screen(
                     "WhatsApp chat & network switcher",
                     Icons.Default.SignalCellularAlt
             )
+    // RENAMED (2026-12-21): the recorder formerly called "Spy" is
+    // now "Third Eye" (drawer + title), with the eye icon. The
+    // route stays "blue_film" so saved state / back stacks from
+    // older versions keep working.
     object Spy :
-            Screen("blue_film", "Spy", "Secret camera recorder", Icons.Default.Videocam)
+            Screen("blue_film", "Third Eye", "Camera & screen recorder", Icons.Default.Visibility)
+    // LEGACY ROUTE ONLY (2026-12-21): the old Third Eye hub
+    // (Screen Share + Camera Live) is removed and is NOT in
+    // menuScreens. This route stays registered solely so a back
+    // stack restored from an older version (process death /
+    // app update while that screen was open) redirects to the
+    // recorder instead of crashing on an unknown destination.
     object ThirdEye :
-            Screen("third_eye", "Third Eye", "Camera Live & Screen Share", Icons.Default.Visibility)
+            Screen("third_eye", "Third Eye", "Camera & screen recorder", Icons.Default.Visibility)
     object Clipboard :
             Screen(
                     "clipboard",
@@ -407,7 +412,6 @@ val menuScreens =
                 Screen.Network,
                 Screen.Clipboard,
                 Screen.Spy,
-                Screen.ThirdEye,
         )
 
 // The old MODERN palette (NavOffWhite / NavOffBlack / NavCardWhite /
@@ -660,10 +664,8 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     // show the parent's default for a single frame before this
     // sync flips it to the saved mode; the clean, flash-free fix
     // is to initialise the parent's state from ThemePrefs too.
-    LaunchedEffect(Unit) {
-        val saved = ThemePrefs.isDarkTheme(context, darkTheme)
-        if (saved != darkTheme) onToggleTheme()
-    }
+    // Theme starts in the saved mode from MainActivity
+    // (2026-12-21), so no startup sync effect is needed here.
 
     // FLOATING BALL (2026-11-07): the ball was only ever started
     // from the Hardware screen, so after the app was killed or
@@ -708,7 +710,6 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     // checking, red = update available.
     var updateStatus by remember { mutableStateOf(DrawerUpdateStatus.Idle) }
     var latestVersion by remember { mutableStateOf("") }
-    var updateChecked by remember { mutableStateOf(false) }
     val updateGreen = Color(0xFF43A047)
     val updateYellow = Color(0xFFFFB300)
     val updateRed = Color(0xFFE53935)
@@ -725,66 +726,9 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         label = "updateSpinAngle"
     )
 
-    fun isOnline(): Boolean {
-        return try {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
-            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    fun runUpdateCheck() {
-        if (updateChecked) return
-        if (updateStatus == DrawerUpdateStatus.Checking) return
-        updateStatus = DrawerUpdateStatus.Checking
-        scope.launch {
-            try {
-                val result = AppUpdateManager.checkForUpdate(context)
-                updateStatus = result.fold(
-                    onSuccess = { info ->
-                        updateChecked = true
-                        if (info == null) {
-                            DrawerUpdateStatus.UpToDate
-                        } else {
-                            latestVersion = info.version
-                            DrawerUpdateStatus.Available
-                        }
-                    },
-                    onFailure = { DrawerUpdateStatus.Idle }
-                )
-            } catch (_: Exception) {
-                updateStatus = DrawerUpdateStatus.Idle
-            }
-        }
-    }
-
-    // Auto-check: registerDefaultNetworkCallback fires onAvailable
-    // at once if a connection is already up, and again whenever
-    // one appears later (WiFi / mobile data switched on).
-    DisposableEffect(Unit) {
-        val cm = try {
-            context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        } catch (_: Exception) {
-            null
-        }
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                if (isOnline()) runUpdateCheck()
-            }
-        }
-        try {
-            cm?.registerDefaultNetworkCallback(callback)
-        } catch (_: Exception) {
-        }
-        onDispose {
-            try {
-                cm?.unregisterNetworkCallback(callback)
-            } catch (_: Exception) {
-            }
-        }
-    }
+    // No auto update-check on launch any more (2026-12-21):
+    // opening the app stays fast and offline. The drawer's
+    // "Check update" item still checks when tapped.
 
     // App version from PackageManager (BuildConfig is not enabled
     // in build.gradle.kts, so do not use BuildConfig.VERSION_NAME).
@@ -878,7 +822,7 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
             navStateDao.save(NavStateEntity(route = route))
         } else if (route in persistRoutes) {
             // Converter / Base System / ICT / Hardcore / Moan /
-            // Spy / ThirdEye / Clipboard: remember Normal instead, so
+            // Third Eye / Clipboard: remember Normal instead, so
             // reopen lands on the Normal calculator, not on the tool.
             navStateDao.save(NavStateEntity(route = Screen.Normal.route))
         }
@@ -922,13 +866,15 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         // Drawer width % of WINDOW: normal 66.7% (2/3), mini-te 85%
         // (choto window-e 2/3 khub soru hoye jeto, item porte kosto hoto).
         val drawerWidth = if (isMiniWindow) windowW * 0.85f else windowW * 0.667f
+        // Smooth slide (2026-12-21): 220 ms instead of an instant
+        // jump, scrim fades with it.
         val drawerOffset by animateDpAsState(
             targetValue = if (drawerOpen) 0.dp else drawerWidth,
-            animationSpec = tween(0), label = "drawerOffset"
+            animationSpec = tween(220), label = "drawerOffset"
         )
         val scrimAlpha by animateFloatAsState(
             targetValue = if (drawerOpen) 0.65f else 0f,
-            animationSpec = tween(0), label = "scrimAlpha"
+            animationSpec = tween(220), label = "scrimAlpha"
         )
         // Drawer % vars - sob drawerWidth / windowH-er %.
         val drawerPadH = drawerWidth * 0.067f // 16dp / 240dp
@@ -1033,7 +979,18 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                     SpyScreen(darkTheme = darkTheme, onOpenDrawer = { drawerOpen = true })
                 }
                 composable(Screen.ThirdEye.route) {
-                    ThirdEyeScreen(darkTheme = darkTheme, onOpenDrawer = { drawerOpen = true })
+                    // Legacy redirect (see Screen.ThirdEye above):
+                    // never shown in the drawer; a restored old
+                    // back stack lands on the recorder instead.
+                    LaunchedEffect(Unit) {
+                        try {
+                            navController.navigate(Screen.Spy.route) {
+                                popUpTo(Screen.ThirdEye.route) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
                 }
                 composable(Screen.Clipboard.route) {
                     ClipboardScreen(
@@ -1649,7 +1606,7 @@ private fun AboutDialog(
                 }
                 // What the app is.
                 Text(
-                        text = "CalNyx is an all-in-one calculator for everyday use \u2014 Normal, Scientific, CalTape, Converter, Base System and ICT \u2014 with a hidden Black Hole vault for private photos, videos, documents and audio, an App Lock, Moan and Hardcore controls, a floating ball, Spy camera recording and a Clipboard history. Everything works offline and stays on this phone.",
+                        text = "CalNyx is an all-in-one calculator for everyday use \u2014 Normal, Scientific, CalTape, Converter, Base System and ICT \u2014 with a hidden Black Hole vault for private photos, videos, documents and audio, an App Lock, Moan and Hardcore controls, a floating ball, Third Eye camera recording and a Clipboard history. Everything works offline and stays on this phone.",
                         fontSize = fBody,
                         color = onPageColor,
                         textAlign = TextAlign.Center

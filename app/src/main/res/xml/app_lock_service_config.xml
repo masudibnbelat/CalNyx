@@ -14,4 +14,4 @@
 
     android:description="@string/app_name"
 
-    android:notificationTimeout="0" />
+    android:notificationTimeout="100" />

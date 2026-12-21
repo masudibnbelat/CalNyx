@@ -82,10 +82,15 @@ class FloatingBallService : Service() {
             val intent = Intent(context, FloatingBallService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+                // Foreground-service start refused from the
+                // background (boot / OEM rule): never crash.
             }
         }
 
@@ -93,7 +98,11 @@ class FloatingBallService : Service() {
             val intent = Intent(context, FloatingBallService::class.java).apply {
                 action = ACTION_STOP
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+                try { context.stopService(intent) } catch (_: Exception) {}
+            }
         }
 
         // Re-apply size / opacity to the ball that is already
@@ -347,6 +356,7 @@ class FloatingBallService : Service() {
             bringBallToFront()
             return START_STICKY
         }
+        var foregroundOk = false
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -357,11 +367,20 @@ class FloatingBallService : Service() {
             } else {
                 startForeground(NOTIF_ID, createNotification())
             }
+            foregroundOk = true
         } catch (_: Exception) {
             try {
                 startForeground(NOTIF_ID, createNotification())
+                foregroundOk = true
             } catch (_: Exception) {
             }
+        }
+        if (!foregroundOk) {
+            // Started as a foreground service but refused: stop
+            // now, or Android kills the whole app process.
+            removeBall()
+            stopSelf()
+            return START_NOT_STICKY
         }
         when (intent?.action) {
             ACTION_HIDE -> {

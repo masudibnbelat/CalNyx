@@ -10,12 +10,12 @@
 // the phone would boot into whatever the system default is
 // instead of the user's 0 deg. In Auto there is nothing to
 // restore.
-package com.calnyx.app.moan
+package com.calnyx.app.hardcore
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.calnyx.app.hardcore.OrientationService
+import com.calnyx.app.moan.MoanControlPrefs
 
 class OrientationBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

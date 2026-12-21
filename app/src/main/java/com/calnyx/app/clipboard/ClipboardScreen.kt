@@ -101,11 +101,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
+import com.calnyx.app.icons.ContentCopy
+import com.calnyx.app.icons.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
+import com.calnyx.app.icons.Image
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -299,6 +299,12 @@ fun ClipboardScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 captureOn = ClipboardCapture.isAccessibilityCaptureOn(context)
+                // Coming back to this screen (from another app or
+                // from Settings): catch the latest copy now, in
+                // case background capture missed it. checkNow
+                // used to run only on first open, so a missed copy
+                // stayed missing until the screen was recreated.
+                ClipboardService.checkNow(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

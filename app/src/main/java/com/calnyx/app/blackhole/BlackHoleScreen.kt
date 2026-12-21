@@ -82,14 +82,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Image
+import com.calnyx.app.icons.Description
+import com.calnyx.app.icons.Image
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MusicNote
+import com.calnyx.app.icons.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Videocam
+import com.calnyx.app.icons.Videocam
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -775,8 +775,7 @@ fun BlackHoleScreen(
                                 horizontalArrangement = Arrangement.spacedBy(gapGrid),
                                 verticalArrangement = Arrangement.spacedBy(gapGrid)
                             ) {
-                                items(files.size) { index ->
-                                    val f = files[index]
+                                items(files, key = { it.absolutePath }) { f ->
                                     Box(
                                         modifier = Modifier
                                             .aspectRatio(1f)
@@ -1311,11 +1310,28 @@ fun BlackHoleScreen(
     }
 }
 
+// Thumbnail memory cache (2026-12-21): scrolling back over the
+// grid no longer decrypts + decodes the same thumbnail again.
+// Keyed by path + size + modified time, capped at ~8 MB.
+private object BlackHoleThumbCache {
+    private val cache = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+    private fun key(file: File): String =
+        file.absolutePath + "|" + file.length() + "|" + file.lastModified()
+    fun get(file: File): Bitmap? = cache.get(key(file))
+    fun put(file: File, bitmap: Bitmap) { cache.put(key(file), bitmap) }
+}
+
 @Composable
 private fun BlackHolePhotoThumbnail(file: File, modifier: Modifier = Modifier) {
-    var bitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(file) { mutableStateOf(BlackHoleThumbCache.get(file)) }
     LaunchedEffect(file) {
-        bitmap = withContext(Dispatchers.IO) { decodeSampled(file, 256) }
+        if (bitmap == null) {
+            val decoded = withContext(Dispatchers.IO) { decodeSampled(file, 256) }
+            if (decoded != null) BlackHoleThumbCache.put(file, decoded)
+            bitmap = decoded
+        }
     }
     val bmp = bitmap
     if (bmp != null) {
@@ -1350,10 +1366,14 @@ private fun BlackHolePhotoThumbnail(file: File, modifier: Modifier = Modifier) {
 @Composable
 private fun BlackHoleVideoThumbnail(file: File, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var bitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(file) { mutableStateOf(BlackHoleThumbCache.get(file)) }
     LaunchedEffect(file) {
-        bitmap = withContext(Dispatchers.IO) {
-            BlackHoleOpener.videoThumbnail(context, file)
+        if (bitmap == null) {
+            val decoded = withContext(Dispatchers.IO) {
+                BlackHoleOpener.videoThumbnail(context, file)
+            }
+            if (decoded != null) BlackHoleThumbCache.put(file, decoded)
+            bitmap = decoded
         }
     }
     val bmp = bitmap

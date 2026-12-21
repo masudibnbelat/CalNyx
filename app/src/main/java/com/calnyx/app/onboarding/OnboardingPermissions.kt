@@ -51,18 +51,18 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Mic
+import com.calnyx.app.icons.AccessibilityNew
+import com.calnyx.app.icons.BatteryChargingFull
+import com.calnyx.app.icons.CameraAlt
+import com.calnyx.app.icons.Layers
+import com.calnyx.app.icons.Mic
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.PhotoLibrary
+import com.calnyx.app.icons.NotificationsOff
+import com.calnyx.app.icons.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.VolumeOff
+import com.calnyx.app.icons.SystemUpdate
+import com.calnyx.app.icons.VisibilityOff
+import com.calnyx.app.icons.VolumeOff
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
 import com.calnyx.app.applock.AppLockManager
@@ -100,7 +100,7 @@ object OnboardingPermissions {
         AppPermission(
             id = "camera",
             title = "Camera",
-            description = "Spy records secret videos with the front or back camera.",
+            description = "Third Eye records videos with the front or back camera.",
             icon = Icons.Default.CameraAlt,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.CAMERA)
@@ -108,7 +108,7 @@ object OnboardingPermissions {
         AppPermission(
             id = "microphone",
             title = "Microphone",
-            description = "Records sound with Spy videos, so recordings have audio.",
+            description = "Records sound with Third Eye videos, so recordings have audio.",
             icon = Icons.Default.Mic,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.RECORD_AUDIO)
