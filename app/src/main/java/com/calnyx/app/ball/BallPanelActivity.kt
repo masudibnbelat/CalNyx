@@ -353,11 +353,23 @@ class BallPanelActivity : ComponentActivity() {
                         animationSpec = androidx.compose.animation.core.tween(180)
                     )
                 ) {
+                    // NO DIM (2026-12-21): the background used to
+                    // be black at 50% over the whole screen, so
+                    // opening the ball darkened everything behind
+                    // it. The user wants the screen behind left
+                    // exactly as it is - only the card appears.
+                    // The full-size box stays (transparent, no
+                    // ripple) so tapping outside the card still
+                    // closes the panel.
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.5f))
-                            .clickable { closePanel() },
+                            .clickable(
+                                interactionSource = remember {
+                                    MutableInteractionSource()
+                                },
+                                indication = null
+                            ) { closePanel() },
                         contentAlignment = Alignment.Center
                     ) {
                         val minDim = minOf(maxWidth, maxHeight)

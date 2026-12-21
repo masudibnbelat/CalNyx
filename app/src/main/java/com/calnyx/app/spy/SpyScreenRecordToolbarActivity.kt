@@ -40,6 +40,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -164,11 +166,21 @@ class SpyScreenRecordToolbarActivity : ComponentActivity() {
                     val fBody = (minDim * 0.044f).value.sp
                     val gap = minDim * 0.016f
                     val cardPad = minDim * 0.031f
+                    // NO DIM (2026-12-21): same as the ball panel -
+                    // no black shade over the whole screen, the
+                    // screen behind stays exactly as it is and
+                    // only the card appears. The transparent
+                    // full-size box stays so tapping outside the
+                    // card still closes the toolbar.
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.5f))
-                            .clickable { finish() },
+                            .clickable(
+                                interactionSource = remember {
+                                    MutableInteractionSource()
+                                },
+                                indication = null
+                            ) { finish() },
                         contentAlignment = Alignment.Center
                     ) {
                         // Same construction as the ball panel's
@@ -184,7 +196,7 @@ class SpyScreenRecordToolbarActivity : ComponentActivity() {
                         // shadow is 0, only the tint stays.
                         Surface(
                             // Consume taps on the card so they do
-                            // not fall through to the dim background
+                            // not fall through to the background
                             // (which closes the panel).
                             modifier = Modifier.fillMaxWidth(0.82f).clickable {},
                             shape = RoundedCornerShape(cornerCard),
