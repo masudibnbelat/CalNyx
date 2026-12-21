@@ -50,15 +50,33 @@ object OrientationGuard {
 
     private var observer: ContentObserver? = null
 
-    private fun savedMode(context: Context): String =
-        MoanControlPrefs.getOrientationMode(context)
+    // Short-lived cache: onChange can fire in bursts, and each
+    // one used to re-read prefs. refresh() always reads fresh
+    // (it is the mode-change entry point), so a new mode is
+    // never served stale from here.
+    @Volatile
+    private var cachedMode: String? = null
+    @Volatile
+    private var cachedModeAt: Long = 0L
+
+    private fun savedMode(context: Context, force: Boolean = false): String {
+        val now = System.currentTimeMillis()
+        val cached = cachedMode
+        if (!force && cached != null && now - cachedModeAt < 5_000L) {
+            return cached
+        }
+        val mode = MoanControlPrefs.getOrientationMode(context)
+        cachedMode = mode
+        cachedModeAt = now
+        return mode
+    }
 
     // Re-apply the saved mode now, and (un)register the watcher.
     // Call this whenever the mode changes and whenever a host
     // service starts. Safe to call many times.
     fun refresh(context: Context) {
         val appContext = context.applicationContext
-        val mode = savedMode(appContext)
+        val mode = savedMode(appContext, force = true)
         if (mode == "auto") {
             stop(appContext)
             return
@@ -131,14 +149,12 @@ object OrientationGuard {
                 Settings.System.getUriFor(Settings.System.USER_ROTATION),
                 false, obs
             )
-            // Broad net as well: any change to the system
-            // settings table fires the check, so a reset done
-            // through any URI is still caught. The check itself
-            // is two cheap reads and only writes on mismatch.
-            resolver.registerContentObserver(
-                Settings.System.CONTENT_URI,
-                true, obs
-            )
+            // Only the two rotation URIs: the old broad
+            // CONTENT_URI observer (notifyForDescendants=true)
+            // fired on EVERY system-settings change - volume,
+            // brightness, anything - for a check that only
+            // cares about rotation. A rotation reset writes
+            // one of the two keys above, so it is still caught.
             observer = obs
         } catch (_: Exception) {
             observer = null

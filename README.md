@@ -3,6 +3,20 @@
 **Kotlin + Jetpack Compose + Room** — a fast, lightweight, offline-first
 calculator with a set of quiet everyday tools built in. Everything is
 stored on the phone; the only network use is the manual update check.
+Android backup is disabled, so the vault and your settings never leave
+the phone through cloud backup or device transfer.
+
+## Install
+
+Download the APK from the GitHub releases page and install it. Because
+CalNyx contains an accessibility service (App Lock) and a notification
+listener (hiding locked apps' notifications), Google Play Protect may
+block the install with "App blocked to protect your device" and offer
+no "Install anyway" button. This is Play Protect's blanket rule for
+internet-downloaded apps with those features, not a problem with the
+APK. Either install with `adb install -r CalNyx-vX.Y.Z.apk`, or
+temporarily turn off Play Store → profile → Play Protect → gear →
+"Scan apps with Play Protect", install, and turn it straight back on.
 
 ## Features
 
@@ -22,9 +36,19 @@ stored on the phone; the only network use is the manual update check.
 - **Clipboard** — copied text and images saved offline, automatically.
 - **Black Hole** — a hidden vault for photos, videos, documents and audio,
   opened from the calculator with a secret calculation. It closes itself
-  the moment you leave the app.
+  the moment you leave the app, and screenshots / the Recents thumbnail
+  are blocked while it is open.
 - **App Lock** — lock any app; opening it shows the calculator until the
-  secret code is entered.
+  secret code is entered. It also holds in split-screen and floating
+  (mini) windows, hides locked apps' notifications, and protects its
+  own Settings pages and uninstall while it is on — turn App Lock off
+  inside the app before uninstalling CalNyx.
+
+> **Set your own secret code.** Black Hole and App Lock share one code.
+> Until you set your own (Black Hole settings), a built-in default code
+> works — and anyone can read it in the source. Use a long code only
+> you know. Five wrong tries on the lock screen start a growing
+> lockout (30 seconds, doubling, up to 15 minutes).
 - **Moan** — ringer modes and media/ringtone/alarm/call volumes.
 - **Hardcore** — power menu, lock screen, screen-orientation lock and the
   floating ball.
@@ -55,17 +79,20 @@ Nothing is asked on first open. A feature asks only when you use it:
 
 The full list, with Grant buttons, is in **About this app** in the menu.
 Unused permissions (Vibrate, Read phone state, data-sync foreground
-service) were removed from the manifest in December 2026.
+service, network state, modify audio settings) were removed from the
+manifest in December 2026.
 
-## Welcome
+## First open
 
-First open shows a short 6-page introduction — swipe or tap Next. It asks
-for no permissions and can be skipped at any time.
+There is no introduction or setup flow: installing and opening the app
+goes straight to the calculator. Permissions are asked only when the
+feature that needs them is used.
 
 ## App icon
 
-The black **N** logo on white, at medium size inside the adaptive-icon
-safe zone, with matching legacy and round icons for every density.
+Black **+ − × ÷** symbols on white, at medium size with empty space
+around them inside the adaptive-icon safe zone, with matching legacy
+and round icons for every density.
 
 ## Build
 
@@ -95,9 +122,9 @@ app/src/main/java/com/calnyx/app/
 ├── data/         Room entities, DAO, database, repository
 ├── hardcore/     Power, orientation lock
 ├── moan/         Sound controls
-├── navigation/   Drawer, routes, About dialog
+├── navigation/   Drawer, routes, About page
 ├── network/      Network switcher, Open in WhatsApp
-├── onboarding/   First-run welcome and the permission list
+├── onboarding/   The permission list shown in About
 ├── spy/          Third Eye recorder (camera + screen) and its store
 ├── theme/        Material 3 colours and typography
 └── update/       Manual update check and install
@@ -106,7 +133,7 @@ app/src/main/java/com/calnyx/app/
 ## Tech stack
 
 - Kotlin, Jetpack Compose + Material 3, Navigation Compose
-- Room for history, worksheets, clipboard and navigation state
+- Room for history, worksheets and clipboard
 - ViewModel + StateFlow, coroutines
 - exp4j for expression evaluation
 - Release builds are minified and resource-shrunk with R8

@@ -56,7 +56,11 @@
 // any onOpenDrawer param or swipe detector here.
 package com.calnyx.app.blackhole
 
+import java.util.Locale
+
 import android.app.Activity
+import android.content.ContextWrapper
+import android.view.WindowManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -107,7 +111,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.calnyx.app.blackhole.DeleteStatus
 import com.calnyx.app.blackhole.BlackHoleCategory
 import com.calnyx.app.blackhole.BlackHoleManager
@@ -116,7 +122,6 @@ import com.calnyx.app.blackhole.BlackHolePickerGuard
 import com.calnyx.app.blackhole.BlackHolePrefs
 import com.calnyx.app.applock.AppLockManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -161,6 +166,23 @@ fun BlackHoleScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // FLAG_SECURE while the vault is open: no screenshots and
+    // no Recents thumbnail of the file grid (2026-12-21 audit).
+    DisposableEffect(context) {
+        var ctx: android.content.Context? = context
+        var activity: Activity? = null
+        while (ctx != null) {
+            if (ctx is Activity) {
+                activity = ctx
+                break
+            }
+            ctx = (ctx as? ContextWrapper)?.baseContext
+        }
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     // All colours come from the theme (Color.kt) - see the note at
     // the top of this file. darkTheme is kept only because NavGraph
     // passes it; colours no longer depend on it.
@@ -177,18 +199,6 @@ fun BlackHoleScreen(
     var pendingImportCategory by remember { mutableStateOf<BlackHoleCategory?>(null) }
 
     var actionFile by remember { mutableStateOf<File?>(null) }
-    // OPENFIX: which file is being opened right now (for the
-    // "Opening..." dialog). The old photoViewerFile (in-app viewer)
-    // is gone — photos open externally like everything else.
-    var openingFile by remember { mutableStateOf<File?>(null) }
-    // OPENFIX 3: real progress 0f..1f for the "Opening..." bar
-    // (null = no open running). Set from the IO thread by the
-    // decrypt callback; Compose state is thread-safe.
-    var openingProgress by remember { mutableStateOf<Float?>(null) }
-    // OPENFIX 4: the running open job, so the dialog's Cancel button
-    // can stop it. (Plain files open instantly, so Cancel only ever
-    // matters for an old still-encrypted file.)
-    var openJob by remember { mutableStateOf<Job?>(null) }
     // OPENFIX 3: real progress 0f..1f for the "Importing..." bar
     // (null = no import running). While non-null the Add button is
     // disabled and a second picker result is ignored, so one tap
@@ -196,34 +206,23 @@ fun BlackHoleScreen(
     var importingProgress by remember { mutableStateOf<Float?>(null) }
     // MULTI-SELECT: ব্যাচে কত নম্বর ফাইল চলছে — "3 of 12" দেখাবে।
     var importingCount by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    // OPENFIX: open from the modal. scope.launch returns instantly,
-    // so the tap never freezes; the suspend open runs on
-    // Dispatchers.IO inside BlackHoleOpener. Boolean false = NoViewer
-    // or Failed. The preview was usually pre-warmed already (see
-    // the LaunchedEffect below), so the chooser appears at once.
+    // Open from the modal: plain files open instantly, so there
+    // is no "Opening..." dialog or progress any more (the decrypt
+    // path it existed for was removed 2026-12-21).
     val openFile: (File) -> Unit = { f ->
-        openJob = scope.launch {
-            openingFile = f
-            openingProgress = 0f
-            val ok = BlackHoleManager.openWithExternalViewer(context, f) { p ->
-                openingProgress = p
-            }
-            openingFile = null
-            openingProgress = null
-            openJob = null
+        scope.launch {
+            val ok = BlackHoleManager.openWithExternalViewer(context, f)
             if (!ok) {
                 Toast.makeText(context, "Could not open file", Toast.LENGTH_SHORT).show()
             }
         }
     }
-    // OPENFIX 4: the OPENFIX 2 pre-warm is gone — it existed only to
-    // hide the decrypt time, and with encryption removed there is
-    // nothing to pre-warm. A plain file opens instantly on tap.
     var renamingFile by remember { mutableStateOf<File?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deletingFile by remember { mutableStateOf<File?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var secretText by remember { mutableStateOf("") }
+    var secretConfirmText by remember { mutableStateOf("") }
     var selectedIcon by remember { mutableStateOf("⚫") }
 
     // Import এর পরে delete confirm dialog
@@ -245,7 +244,6 @@ fun BlackHoleScreen(
     BackHandler(
         enabled = selectedCategory != null &&
             actionFile == null &&
-            openingFile == null &&
             renamingFile == null &&
             deletingFile == null &&
             !showSettingsDialog &&
@@ -257,24 +255,31 @@ fun BlackHoleScreen(
     LaunchedEffect(Unit) {
         selectedIcon = BlackHolePrefs.getThemeIcon(context) ?: "⚫"
         secretText = BlackHolePrefs.getSecret(context) ?: ""
-        // OPENFIX 4: encryption removed (user choice 2026-11-06).
-        // Old encrypted files are converted to plain ONCE here, so
-        // they open instantly afterwards. Already-plain files are
-        // untouched. LaunchedEffect(Unit) runs only once.
-        val migrated = BlackHoleManager.migrateEncryptedFilesToPlain(context)
-        if (migrated > 0) refreshKey++
     }
     LaunchedEffect(settingsSaveKey) {
         if (settingsSaveKey > 0) selectedIcon = BlackHolePrefs.getThemeIcon(context) ?: "⚫"
     }
 
-    val folderCounts = remember(refreshKey) {
-        BlackHoleCategory.entries.associateWith { BlackHoleManager.listFiles(context, it).size }
+    // Folder counts + file list are directory IO: keep them off
+    // the main thread so opening the vault never janks (2026-12-21).
+    var folderCounts by remember {
+        mutableStateOf<Map<BlackHoleCategory, Int>>(emptyMap())
+    }
+    LaunchedEffect(refreshKey) {
+        folderCounts = withContext(Dispatchers.IO) {
+            BlackHoleCategory.entries.associateWith {
+                BlackHoleManager.listFiles(context, it).size
+            }
+        }
     }
 
     LaunchedEffect(selectedCategory, refreshKey) {
         val cat = selectedCategory
-        files = if (cat != null) BlackHoleManager.listFiles(context, cat) else emptyList()
+        files = if (cat != null) {
+            withContext(Dispatchers.IO) { BlackHoleManager.listFiles(context, cat) }
+        } else {
+            emptyList()
+        }
     }
 
     // Android 11+ system permission dialog result
@@ -729,7 +734,7 @@ fun BlackHoleScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(iconSm))
                             Spacer(Modifier.width(gapBtnW))
-                            Text("Add ${category.title.lowercase(Locale.getDefault())}", fontSize = bodyFont)
+                            Text("Add ${category.title.lowercase(Locale.ENGLISH)}", fontSize = bodyFont)
                         }
 
                         Spacer(Modifier.height(gapBtnH))
@@ -846,7 +851,7 @@ fun BlackHoleScreen(
                                             Spacer(Modifier.height(gap2H))
                                             Text(
                                                 "${BlackHoleManager.fileSizeString(f)}  •  ${
-                                                    SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+                                                    SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
                                                         .format(Date(f.lastModified()))
                                                 }",
                                                 fontSize = smallFont,
@@ -988,7 +993,7 @@ fun BlackHoleScreen(
                         }
                         Text(
                             "${BlackHoleManager.fileSizeString(file)}  •  ${
-                                SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+                                SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
                                     .format(Date(file.lastModified()))
                             }",
                             fontSize = smallFont,
@@ -1065,68 +1070,6 @@ fun BlackHoleScreen(
             )
         }
 
-        // ── OPENFIX: "Opening..." — shows INSTANTLY on tap, while the
-        // decrypt/copy runs on a background thread. No progress = the
-        // user thinks the tap did nothing. No dismiss: it closes itself
-        // when openFile finishes.
-        // OPENFIX 3: shows the REAL % (linear bar + "47%") while the
-        // preview is being prepared; the spinner only shows before the
-        // first progress report arrives.
-        val opening = openingFile
-        if (opening != null) {
-            AlertDialog(
-                onDismissRequest = {},
-                shape = RoundedCornerShape(dialogCorner),
-                title = { Text("Opening...", fontSize = folderNameFont, color = onPageColor) },
-                text = {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                color = onPageColor,
-                                modifier = Modifier.size(iconBar)
-                            )
-                            Spacer(Modifier.width(gapIconW))
-                            Text(
-                                opening.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = bodyFont,
-                                color = onPageColor,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        val op = openingProgress
-                        if (op != null) {
-                            Spacer(Modifier.height(windowH * 0.016f))
-                            LinearProgressIndicator(
-                                progress = op,
-                                modifier = Modifier.fillMaxWidth(),
-                                color = onPageColor
-                            )
-                            Spacer(Modifier.height(gapXsH))
-                            Text(
-                                "${(op * 100).toInt()}%",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = smallFont
-                            )
-                        }
-                    }
-                },
-                confirmButton = {},
-                // OPENFIX 4: Cancel button. Stops the open job (only ever
-                // needed for an old still-encrypted file — plain files
-                // open instantly, so the dialog barely appears for them).
-                dismissButton = {
-                    TextButton(onClick = {
-                        openJob?.cancel()
-                        openJob = null
-                        openingFile = null
-                        openingProgress = null
-                    }) { Text("Cancel", fontSize = bodyFont) }
-                }
-            )
-        }
-
         // ── OPENFIX 3: "Importing..." — the old code imported with no
         // feedback at all, so the user could not tell whether the upload
         // was running, and tapped Add again — creating the duplicate
@@ -1180,6 +1123,7 @@ fun BlackHoleScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         if (BlackHoleManager.renameFile(toRename, renameText)) {
+                            BlackHoleOpener.dropCaches(context, toRename)
                             Toast.makeText(context, "Renamed ✓", Toast.LENGTH_SHORT).show()
                         } else {
                             Toast.makeText(context, "Rename failed", Toast.LENGTH_SHORT).show()
@@ -1230,7 +1174,10 @@ fun BlackHoleScreen(
         // (pink), so every colour here is set explicitly.
         if (showSettingsDialog) {
             AlertDialog(
-                onDismissRequest = { showSettingsDialog = false },
+                onDismissRequest = {
+                    showSettingsDialog = false
+                    secretConfirmText = ""
+                },
                 containerColor = cardBg,
                 shape = RoundedCornerShape(cardCorner),
                 title = {
@@ -1262,9 +1209,39 @@ fun BlackHoleScreen(
                         )
                         OutlinedTextField(
                             value = secretText,
-                            onValueChange = { secretText = it },
+                            onValueChange = { v ->
+                                secretText = v.filter { c -> c.isDigit() }
+                            },
                             singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword
+                            ),
                             placeholder = { Text("Enter secret", fontSize = bodyFont) },
+                            shape = RoundedCornerShape(cardCornerSm),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = onPageColor,
+                                unfocusedBorderColor = cardBorderColor,
+                                focusedTextColor = onPageColor,
+                                unfocusedTextColor = onPageColor,
+                                cursorColor = onPageColor,
+                                focusedPlaceholderColor = onPageColor.copy(alpha = 0.4f),
+                                unfocusedPlaceholderColor = onPageColor.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = secretConfirmText,
+                            onValueChange = { v ->
+                                secretConfirmText = v.filter { c -> c.isDigit() }
+                            },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword
+                            ),
+                            placeholder = { Text("Confirm secret", fontSize = bodyFont) },
                             shape = RoundedCornerShape(cardCornerSm),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -1283,14 +1260,35 @@ fun BlackHoleScreen(
                 confirmButton = {
                     Button(
                         onClick = {
-                            if (secretText.isBlank()) {
-                                Toast.makeText(context, "Secret cannot be empty", Toast.LENGTH_SHORT).show()
-                            } else {
-                                BlackHolePrefs.setSecret(context, secretText)
-                                BlackHolePrefs.setThemeIcon(context, selectedIcon)
-                                settingsSaveKey++
-                                showSettingsDialog = false
-                                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                            when {
+                                secretText.length < 4 -> {
+                                    Toast.makeText(
+                                        context,
+                                        "Secret must be at least 4 digits",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                secretText != secretConfirmText -> {
+                                    Toast.makeText(
+                                        context,
+                                        "Secrets do not match",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                !BlackHolePrefs.setSecret(context, secretText) -> {
+                                    Toast.makeText(
+                                        context,
+                                        "Secret must be at least 4 digits",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                else -> {
+                                    BlackHolePrefs.setThemeIcon(context, selectedIcon)
+                                    settingsSaveKey++
+                                    secretConfirmText = ""
+                                    showSettingsDialog = false
+                                    Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
@@ -1302,7 +1300,10 @@ fun BlackHoleScreen(
                 },
                 dismissButton = {
                     TextButton(
-                        onClick = { showSettingsDialog = false },
+                        onClick = {
+                            showSettingsDialog = false
+                            secretConfirmText = ""
+                        },
                         colors = ButtonDefaults.textButtonColors(contentColor = onPageColor)
                     ) { Text("Cancel", fontSize = bodyFont) }
                 }

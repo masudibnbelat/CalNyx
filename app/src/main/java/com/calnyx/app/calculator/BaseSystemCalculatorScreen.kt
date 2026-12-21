@@ -411,6 +411,19 @@ fun BaseSystemCalculatorScreen(
                                         fontSize = chipFontSize,
                                         modifier = Modifier.weight(1f),
                                         onClick = {
+                                            // Convert the value into the
+                                            // new base, never reinterpret
+                                            // the same digits (BIN 1010
+                                            // -> DEC is 10, not 1010; HEX
+                                            // FF -> BIN must not strand
+                                            // illegal digits).
+                                            val current = value
+                                            if (current != null) {
+                                                input = current.toString(base.radix)
+                                                    .uppercase()
+                                            } else if (input.isNotEmpty() && input != "-") {
+                                                input = ""
+                                            }
                                             fromBase = base
                                             haptics.performHapticFeedback(
                                                 HapticFeedbackType.TextHandleMove

@@ -38,6 +38,8 @@
 // lock is the protection. Do NOT re-add encryption without asking.
 package com.calnyx.app.blackhole
 
+import java.util.Locale
+
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -49,11 +51,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.URLConnection
 import com.calnyx.app.navigation.Screen
@@ -65,22 +64,6 @@ sealed interface BlackHoleOpenResult {
 }
 
 object BlackHoleOpener {
-
-    // OPENFIX 3: 64KB streaming buffer (was 8KB) — fewer cipher
-    // calls, big videos decrypt noticeably faster. Never whole
-    // file in RAM.
-    private const val BUFFER_SIZE = 65536
-
-    // OPENFIX 4: one decrypt at a time per file. Before this, the
-    // modal pre-warm, the Open tap and the thumbnail maker all
-    // decrypted the same file at once into the same .tmp file —
-    // three decrypts fighting each other, which is a big part of
-    // why opening was so slow (and could corrupt the preview).
-    // Now a second caller waits, then reuses the finished preview.
-    private val previewLocks = mutableMapOf<String, Mutex>()
-    private fun lockFor(file: File): Mutex = synchronized(previewLocks) {
-        previewLocks.getOrPut(file.absolutePath) { Mutex() }
-    }
 
     // ── EXTERNAL OPEN (video / photo / audio / document) ──────────
     // Suspend: call from scope.launch in the Screen. The decrypt/copy
@@ -97,25 +80,13 @@ object BlackHoleOpener {
     // preview path once, until the one-time migration converts them.
     suspend fun openExternal(
         context: Context,
-        file: File,
-        onProgress: (Float) -> Unit = {}
+        file: File
     ): BlackHoleOpenResult {
-        // Plain file: open it directly, right now.
-        if (looksPlain(file)) {
-            return withContext(Dispatchers.Main) {
-                if (showChooser(context, file, file)) BlackHoleOpenResult.Opened
-                else BlackHoleOpenResult.Failed("Could not open file")
-            }
-        }
-        // Old encrypted file: decrypt to a preview first (once).
-        val preview = try {
-            preparePreview(context, file, onProgress)
-        } catch (e: Exception) {
-            return BlackHoleOpenResult.Failed(e.message ?: "Could not prepare file")
-        }
-        if (preview == null) return BlackHoleOpenResult.Failed("Could not prepare file")
+        // Plain file: open it directly, right now. No decrypt,
+        // no preview copy, no progress (decrypt/migration code
+        // removed 2026-12-21 at the user's request).
         return withContext(Dispatchers.Main) {
-            if (showChooser(context, preview, file)) BlackHoleOpenResult.Opened
+            if (showChooser(context, file, file)) BlackHoleOpenResult.Opened
             else BlackHoleOpenResult.Failed("Could not open file")
         }
     }
@@ -152,17 +123,9 @@ object BlackHoleOpener {
             finalIntent = anyIntent
         }
         return try {
-            // Some OEMs (Android 9-12) ignore the FLAG on the chooser,
-            // so grant the URI explicitly to every app that can open it.
-            resolveActivities(context, finalIntent).forEach { info ->
-                try {
-                    context.grantUriPermission(
-                        info.activityInfo.packageName, uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                } catch (_: Exception) {
-                }
-            }
+            // Only the chooser flag: granting the URI to every
+            // app that COULD open it handed read access to apps
+            // the user never picked (2026-12-21 audit).
             context.startActivity(Intent.createChooser(finalIntent, "Open with"))
             true
         } catch (_: SecurityException) {
@@ -171,54 +134,6 @@ object BlackHoleOpener {
             false
         }
     }
-
-    // Is this blackhole file stored PLAIN (not encrypted)? Reads only the
-    // first 12 bytes and checks known file magics. An encrypted file
-    // starts with a random 12-byte IV, so it never matches a magic.
-    // Unknown types return false (safe): the caller then tries the
-    // decrypt path, which falls back to a plain copy anyway.
-    fun looksPlain(file: File): Boolean {
-        return try {
-            val head = ByteArray(12)
-            var read = 0
-            FileInputStream(file).use { src ->
-                while (read < 12) {
-                    val r = src.read(head, read, 12 - read)
-                    if (r == -1) break
-                    read += r
-                }
-            }
-            if (read < 4) return false
-            val b = head
-            fun ascii(at: Int, len: Int): String =
-                String(b, at, len, Charsets.US_ASCII)
-            // JPEG FF D8 FF | PNG | GIF | WebP/AVI/WAV "RIFF"
-            if (b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte()) return true
-            if (b[0] == 0x89.toByte() && ascii(1, 3) == "PNG") return true
-            if (ascii(0, 4) == "GIF8") return true
-            if (ascii(0, 4) == "RIFF") return true
-            // MP4 / MOV / M4V / 3GP: "ftyp" at offset 4
-            if (read >= 8 && ascii(4, 4) == "ftyp") return true
-            // MKV / WebM: 1A 45 DF A3
-            if (b[0] == 0x1A.toByte() && b[1] == 0x45.toByte() &&
-                b[2] == 0xDF.toByte() && b[3] == 0xA3.toByte()) return true
-            // MP3 "ID3" or frame sync | OGG "OggS" | FLAC "fLaC"
-            if (ascii(0, 3) == "ID3") return true
-            if (b[0] == 0xFF.toByte() && (b[1].toInt() and 0xE0) == 0xE0) return true
-            if (ascii(0, 4) == "OggS") return true
-            if (ascii(0, 4) == "fLaC") return true
-            // PDF "%PDF" | ZIP-based docs (docx/xlsx/pptx/epub) "PK"
-            if (ascii(0, 4) == "%PDF") return true
-            if (b[0] == 0x50.toByte() && b[1] == 0x4B.toByte()) return true
-            false
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    // OPENFIX 4: prewarm is gone. It existed only to hide the
-    // decrypt time; with encryption removed there is nothing to
-    // pre-warm — a plain file opens instantly on tap.
 
     // ── VIDEO THUMBNAIL (OPENFIX 3) ───────────────────────────────
     // The grid used to show a black box + play icon for every video
@@ -230,30 +145,40 @@ object BlackHoleOpener {
     // big video still needs the decrypt (preparePreview, reused if
     // the video was already opened); after that the cached JPEG
     // loads instantly. Returns null if no frame can be read.
-    suspend fun videoThumbnail(context: Context, file: File): Bitmap? {
+    // Cache key carries name + size + mtime: a different video
+    // later imported under the same name can never be served
+    // the old video's frame.
+    private fun thumbFile(context: Context, file: File): File {
         val thumbDir = File(context.cacheDir, "blackhole_thumbs").also { it.mkdirs() }
-        val thumb = File(thumbDir, file.name + ".jpg")
+        val key = file.name + "_" + file.length() + "_" +
+            file.lastModified() + "_" + file.absolutePath.hashCode()
+        return File(thumbDir, key + ".jpg")
+    }
+
+    suspend fun videoThumbnail(context: Context, file: File): Bitmap? {
+        val thumb = thumbFile(context, file)
         if (thumb.exists() && thumb.length() > 0) {
             try {
                 return BitmapFactory.decodeFile(thumb.absolutePath)
             } catch (_: Exception) {
             }
         }
-        // OPENFIX 4: plain files go straight to the retriever — no
-        // decrypt, no preview copy, so the frame is fast. Old
-        // encrypted files still go through the preview (once, until
-        // the one-time migration converts them to plain).
-        val source = if (looksPlain(file)) file else try {
-            preparePreview(context, file)
-        } catch (_: Exception) {
-            null
-        } ?: return null
+        // Plain file goes straight to the retriever.
+        val source = file
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(source.absolutePath)
-            val frame = retriever.getFrameAtTime(
-                1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-            ) ?: return null
+            // Scaled decode straight from the retriever (API 27+)
+            // instead of a full-size frame in memory.
+            val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 400, 400
+                )
+            } else {
+                retriever.getFrameAtTime(
+                    1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                )
+            } ?: return null
             val w = frame.width
             val h = frame.height
             if (w <= 0 || h <= 0) return null
@@ -266,8 +191,16 @@ object BlackHoleOpener {
                 frame
             }
             try {
-                FileOutputStream(thumb).use { out ->
+                // Atomic: write to .tmp, rename into place - a
+                // killed write never leaves a half JPEG that
+                // later decodes as a broken thumbnail.
+                val tmpThumb = File(thumb.parentFile, thumb.name + ".tmp")
+                FileOutputStream(tmpThumb).use { out ->
                     small.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                }
+                if (!tmpThumb.renameTo(thumb)) {
+                    tmpThumb.copyTo(thumb, overwrite = true)
+                    tmpThumb.delete()
                 }
             } catch (_: Exception) {
             }
@@ -284,71 +217,18 @@ object BlackHoleOpener {
     // Call when the blackhole file is deleted, so no stale frame or
     // decrypted copy lingers in cache.
     fun dropCaches(context: Context, file: File) {
-        try { File(File(context.cacheDir, "blackhole_preview"), file.name).delete() } catch (_: Exception) {}
-        try { File(File(context.cacheDir, "blackhole_thumbs"), file.name + ".jpg").delete() } catch (_: Exception) {}
-    }
-
-    // Decrypt (or plain-copy) the blackhole file to cache/blackhole_preview
-    // ONCE, then reuse it. Runs on Dispatchers.IO. Returns null only
-    // if neither decrypt nor plain copy produced a usable file.
-    // OPENFIX 3: onProgress reports 0f..1f of the decrypt, so the
-    // Screen shows a real percentage instead of an endless spinner.
-    private suspend fun preparePreview(
-        context: Context,
-        file: File,
-        onProgress: (Float) -> Unit = {}
-    ): File? = lockFor(file).withLock {
-        withContext(Dispatchers.IO) {
-            val previewDir = File(context.cacheDir, "blackhole_preview").also { it.mkdirs() }
-            val preview = File(previewDir, file.name)
-            // Reuse check: a finished preview has exactly the expected
-            // length — encrypted: file minus 12-byte IV minus 16-byte
-            // GCM tag (28); plain: same length as the blackhole file.
-            // A half-written preview from a killed earlier open fails
-            // this check and is re-decrypted instead of played broken.
-            if (preview.exists() && preview.length() > 0) {
-                val expectedEncrypted = file.length() - 28
-                if (preview.length() == expectedEncrypted || preview.length() == file.length()) {
-                    onProgress(1f)
-                    return@withContext preview
-                } else {
-                    try { preview.delete() } catch (_: Exception) {}
+        try {
+            val thumbDir = File(context.cacheDir, "blackhole_thumbs")
+            // Current keyed name, any older key for this file
+            // name, and the legacy plain-name cache.
+            thumbDir.listFiles()?.forEach { cached ->
+                if (cached.name == file.name + ".jpg" ||
+                    cached.name.startsWith(file.name + "_")
+                ) {
+                    try { cached.delete() } catch (_: Exception) {}
                 }
             }
-            val expected = (file.length() - 28).coerceAtLeast(1L)
-            val tmp = File(previewDir, "${file.name}.tmp")
-            try {
-                try {
-                    FileInputStream(file).use { src ->
-                        FileOutputStream(tmp).use { dst ->
-                            BlackHoleCrypto.decryptStream(src, dst) { written ->
-                                onProgress((written.toFloat() / expected).coerceIn(0f, 1f))
-                            }
-                        }
-                    }
-                } catch (_: Exception) {
-                    // Old plain file (before encryption): stream-copy it.
-                    try { tmp.delete() } catch (_: Exception) {}
-                    FileInputStream(file).use { src ->
-                        FileOutputStream(tmp).use { dst ->
-                            src.copyTo(dst, BUFFER_SIZE)
-                        }
-                    }
-                }
-                if (tmp.length() <= 0) {
-                    try { tmp.delete() } catch (_: Exception) {}
-                    return@withContext null
-                }
-                if (!tmp.renameTo(preview)) {
-                    // rename failed (same name open twice): use tmp as-is.
-                    return@withContext tmp
-                }
-                preview
-            } catch (_: Exception) {
-                try { tmp.delete() } catch (_: Exception) {}
-                null
-            }
-        }
+        } catch (_: Exception) {}
     }
 
     private fun resolveActivities(context: Context, intent: Intent): List<android.content.pm.ResolveInfo> {
@@ -372,7 +252,7 @@ object BlackHoleOpener {
     // Wider MIME table than the old BlackHoleManager.mimeFor. Fallback is
     // "*/*" so the chooser still appears for unknown extensions.
     fun mimeForOpen(file: File): String {
-        when (file.extension.lowercase()) {
+        when (file.extension.lowercase(Locale.ROOT)) {
             "jpg", "jpeg" -> return "image/jpeg"
             "png" -> return "image/png"
             "webp" -> return "image/webp"
@@ -415,61 +295,22 @@ object BlackHoleOpener {
     // bitmap FROM THAT FILE, deletes the temp file. RAM use is only
     // the final sampled bitmap. No decryptToBytes, no readBytes.
     fun decodeSampledBitmap(file: File, reqSize: Int): Bitmap? {
-        // OPENFIX 4: plain files decode straight from the blackhole file
-        // — no decrypt, no temp copy. Photos open instantly now.
-        if (looksPlain(file)) {
-            return try {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-                var sample = 1
-                while (bounds.outWidth / sample > reqSize ||
-                    bounds.outHeight / sample > reqSize
-                ) sample *= 2
-                BitmapFactory.decodeFile(
-                    file.absolutePath,
-                    BitmapFactory.Options().apply { inSampleSize = sample }
-                )
-            } catch (_: Exception) {
-                null
-            }
-        }
-        // Old encrypted file: streaming decrypt to a temp FILE, then
-        // decode sampled FROM that file (same as before).
-        var tmp: File? = null
+        // Plain file decodes straight from the blackhole file —
+        // no decrypt, no temp copy. Photos open instantly.
         return try {
-            tmp = File.createTempFile("blackhole_thumb", ".tmp")
-            try {
-                FileInputStream(file).use { src ->
-                    FileOutputStream(tmp).use { dst ->
-                        BlackHoleCrypto.decryptStream(src, dst)
-                    }
-                }
-            } catch (_: Exception) {
-                // Old plain file: stream-copy it instead.
-                try { tmp.delete() } catch (_: Exception) {}
-                tmp = File.createTempFile("blackhole_thumb", ".tmp")
-                FileInputStream(file).use { src ->
-                    FileOutputStream(tmp).use { dst ->
-                        src.copyTo(dst, BUFFER_SIZE)
-                    }
-                }
-            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(tmp.absolutePath, bounds)
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
             while (bounds.outWidth / sample > reqSize ||
                 bounds.outHeight / sample > reqSize
             ) sample *= 2
             BitmapFactory.decodeFile(
-                tmp.absolutePath,
+                file.absolutePath,
                 BitmapFactory.Options().apply { inSampleSize = sample }
             )
         } catch (_: Exception) {
             null
-        } finally {
-            try { tmp?.delete() } catch (_: Exception) {}
         }
     }
 }

@@ -479,6 +479,21 @@ class AppLockService : AccessibilityService() {
     }
 
     private var lastForegroundPkg: String? = null
+    // Cached once: the 1.2s poll used to pay a getSystemService
+    // lookup on every tick.
+    private var powerManager: PowerManager? = null
+
+    // LOOKUP CACHES (2026-12-21): hasLauncher / isHomePackage /
+    // currentImePkg used to hit PackageManager / Settings on
+    // every window event. Launcher-ness never changes for an
+    // installed package; home app and IME are re-read at most
+    // every 30s so a change is still picked up quickly.
+    private val launcherCache = HashMap<String, Boolean>()
+    private var cachedHomePkg: String? = null
+    private var homePkgReadAt: Long = 0L
+    private var cachedImePkg: String? = null
+    private var imePkgReadAt: Long = 0L
+    private var lastSessionSeenWriteAt: Long = 0L
 
     // DECOY-SHOWING FIX: true only AFTER a CalNyx decoy event has
     // actually been seen in front. Abandon-clearing (switch away,
@@ -531,8 +546,11 @@ class AppLockService : AccessibilityService() {
     private fun showBlockOverlay() {
         try {
             if (blockOverlayView != null) {
-                overlayHandler.removeCallbacks(overlayAutoHide)
-                overlayHandler.postDelayed(overlayAutoHide, 5000L)
+                // Already covering: do NOT reset the auto-hide
+                // timer. Re-blocks (mini window still visible)
+                // re-assert every ~1.5s; resetting here kept the
+                // black cover up forever and the owner could
+                // never reach the decoy to type the secret.
                 return
             }
             val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
@@ -592,6 +610,8 @@ class AppLockService : AccessibilityService() {
         "com.android.settings",
         "com.coloros.settings",
         "com.oplus.settings",
+        "com.samsung.android.settings",
+        "com.miui.securitycenter",
         "com.android.vending",
         "com.coloros.launcher",
         "com.oppo.launcher",
@@ -608,6 +628,7 @@ class AppLockService : AccessibilityService() {
     private var uninstallCheckPending: Boolean = false
     private var uninstallCheckGeneration: Int = 0
     private var uninstallFollowUps: Int = 0
+    private var lastSelfGuardScheduleAt: Long = 0L
     // SCAN RESCAN (2026-11-08): one delayed re-scan after a scan
     // that was skipped (throttle / Recents). At most one queued.
     private var windowRescanPending: Boolean = false
@@ -650,6 +671,29 @@ class AppLockService : AccessibilityService() {
             if (lastBlockPkg == pkg && now - lastBlockAt < 1500L &&
                 AppLockManager.getPending(this) == pkg
             ) return
+            if (lastBlockPkg == pkg &&
+                AppLockManager.getPending(this) == pkg
+            ) {
+                // Re-block of the same app while its block is
+                // still pending: the locked window is STILL on
+                // screen (floating/mini window above the decoy).
+                // Push it away again - Home, black cover, decoy
+                // back to the front - instead of doing nothing.
+                lastBlockAt = now
+                Log.d("CalNyxAppLock", "RE-BLOCK pkg=$pkg (window still visible)")
+                showBlockOverlay()
+                try {
+                    performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                } catch (_: Exception) {
+                }
+                blockHandler.postDelayed({
+                    try {
+                        if (AppLockManager.getPending(this) == pkg) launchDecoy()
+                    } catch (_: Exception) {
+                    }
+                }, 350L)
+                return
+            }
         } catch (_: Exception) {
         }
         lastBlockPkg = pkg
@@ -730,70 +774,40 @@ class AppLockService : AccessibilityService() {
     private val pollRunnable = object : Runnable {
         override fun run() {
             try {
+                // Runs whenever App Lock is on, even with no
+                // locked apps: the self-guard (Settings pages
+                // that can kill App Lock) needs the poll too.
                 if (AppLockManager.isEnabled(this@AppLockService)) {
-                    val pm = getSystemService(POWER_SERVICE) as? PowerManager
+                    if (powerManager == null) {
+                        powerManager =
+                            getSystemService(POWER_SERVICE) as? PowerManager
+                    }
+                    val pm = powerManager
                     if (pm == null || pm.isInteractive) {
-                        // FIX6: Recents has no reliable event on
-                        // this phone - detect its window directly,
-                        // every tick. This also ends the session on
-                        // Recents, so tapping a card afterwards
-                        // blocks instead of opening with the old
-                        // session still live.
-                        try {
-                            if (isRecentsWindowPresent()) onRecentsDetected("com.android.systemui")
-                        } catch (_: Exception) {
-                        }
-                        // Skip the scan only while a block is
-                        // genuinely in progress AND the decoy is
-                        // showing. The old gate (any decoyShowing)
-                        // could stick true after an unlock and
-                        // silently kill the poll forever.
-                        val decoyBlocking = decoyShowing && try {
-                            AppLockManager.getPending(this@AppLockService) != null
-                        } catch (_: Exception) {
-                            false
-                        }
-                        if (!decoyBlocking) scanWindowsForLockedApps()
+                        // Recents detection (FIX6) now happens
+                        // inside the scan's single window pass
+                        // below - the poll used to walk every
+                        // window root twice per tick (once for
+                        // Recents, once for the scan).
+                        // MINI-SCREEN FIX (2026-12-21): the scan
+                        // used to be skipped while the decoy was
+                        // showing. A locked app in a floating /
+                        // mini window floats ABOVE the decoy, so
+                        // skipping the scan left it fully usable
+                        // on top of the calculator. Scan always;
+                        // blockLockedApp re-asserts Home + overlay
+                        // + decoy while the mini window survives.
+                        scanWindowsForLockedApps(checkRecentsText = true)
                     }
                 }
             } catch (_: Exception) {
             } finally {
+                // Dedupe: never let two poll chains run side by
+                // side (a second onServiceConnected used to add
+                // another 1.2s chain on top of the first).
+                blockHandler.removeCallbacks(this)
                 blockHandler.postDelayed(this, 1200L)
             }
-        }
-    }
-
-    // DIAG (v5): log every live window's type / package / root
-    // class. Called once per systemui state change - bounded,
-    // and it shows exactly what Recents looks like on this
-    // phone (which window is the Recents window, what its root
-    // is named). Remove after the diagnosis.
-    private fun logWindowList() {
-        try {
-            val wins = windows ?: return
-            for (win in wins) {
-                val root = try {
-                    win.root
-                } catch (_: Exception) {
-                    null
-                }
-                val cls = try {
-                    root?.className?.toString()
-                } catch (_: Exception) {
-                    null
-                }
-                val p = try {
-                    root?.packageName?.toString()
-                } catch (_: Exception) {
-                    null
-                }
-                Log.d("CalNyxAppLock", "WIN type=${win.type} pkg=$p cls=$cls")
-                try {
-                    root?.recycle()
-                } catch (_: Exception) {
-                }
-            }
-        } catch (_: Exception) {
         }
     }
 
@@ -820,7 +834,7 @@ class AppLockService : AccessibilityService() {
     // cards are snapshots, not live windows, and the state-changed
     // Recents branch already ends the session there - but that
     // skip must NOT eat the throttle window (see below).
-    private fun scanWindowsForLockedApps() {
+    private fun scanWindowsForLockedApps(checkRecentsText: Boolean = false) {
         val now = System.currentTimeMillis()
         if (now - lastWindowScanAt < 500L) {
             scheduleWindowRescan()
@@ -831,12 +845,37 @@ class AppLockService : AccessibilityService() {
         } catch (_: Exception) {
             return
         }
-        if (locked.isEmpty()) return
+        // Read once, before the window pass: the "Close all"
+        // node-tree search below only matters when Recents
+        // could end a live session or disturb a pending block.
+        // With neither, walking the whole SystemUI tree every
+        // poll tick is pure battery cost. (The cheap Recents
+        // class-name check still runs either way.)
+        val session = try {
+            AppLockManager.getUnlockedSession(this)
+        } catch (_: Exception) {
+            null
+        }
+        val pending = try {
+            AppLockManager.getPending(this)
+        } catch (_: Exception) {
+            null
+        }
+        val searchRecentsText = checkRecentsText &&
+            (session != null || pending != null)
         val pkgs = mutableListOf<String>()
+        // pkg -> (isMiniWindow, isActiveWindow) for the mini fix.
+        val windowState = mutableMapOf<String, Pair<Boolean, Boolean>>()
+        // Packages with a real application window right now.
+        // Split screen = locked app (mini) + another app here.
+        val appWindowPkgs = mutableSetOf<String>()
         var sawRecents = false
         var sawInstaller = false
+        var sawSettings = false
         try {
             val wins = windows ?: return
+            val dm = resources.displayMetrics
+            val rect = Rect()
             for (win in wins) {
                 val root = try {
                     win.root
@@ -847,9 +886,52 @@ class AppLockService : AccessibilityService() {
                     val cls = root.className?.toString() ?: ""
                     if (cls.contains("Recents", ignoreCase = true)) sawRecents = true
                     val p = root.packageName?.toString()
+                    // FIX6: on this phone Recents is a SystemUI
+                    // window with a "Close all" button and no
+                    // Recents class name. Only the poll pays for
+                    // the text search; event scans skip it.
+                    if (searchRecentsText && !sawRecents &&
+                        p == "com.android.systemui" &&
+                        hasExactText(root, "Close all")
+                    ) sawRecents = true
                     if (p != null) {
                         pkgs.add(p)
                         if (p in installerPkgs) sawInstaller = true
+                        if (AppLockManager.isSettingsPackage(p)) {
+                            sawSettings = true
+                        }
+                        // Mini = an application window smaller
+                        // than the screen (floating / freeform /
+                        // PiP / split half).
+                        var mini = false
+                        if (win.type ==
+                            AccessibilityWindowInfo.TYPE_APPLICATION
+                        ) {
+                            appWindowPkgs.add(p)
+                            try {
+                                win.getBoundsInScreen(rect)
+                                mini = rect.width() > 0 &&
+                                    rect.height() > 0 &&
+                                    (rect.width() < dm.widthPixels * 0.95f ||
+                                        rect.height() < dm.heightPixels * 0.95f)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        val prev = windowState[p]
+                        windowState[p] = Pair(
+                            mini || (prev?.first ?: false),
+                            win.isActive || (prev?.second ?: false)
+                        )
+                        // Ask a locked mini window to dismiss
+                        // itself; unsupported windows ignore it.
+                        if (mini && p in locked && p != session) {
+                            try {
+                                root.performAction(
+                                    AccessibilityNodeInfo.ACTION_DISMISS
+                                )
+                            } catch (_: Exception) {
+                            }
+                        }
                     }
                 } finally {
                     try {
@@ -862,10 +944,16 @@ class AppLockService : AccessibilityService() {
             return
         }
         if (sawRecents) {
-            // Recents open: do not count this as a scan (the
+            // Recents open: end the session (so tapping a card
+            // afterwards blocks instead of opening with the old
+            // session live), do not count this as a scan (the
             // throttle is untouched) and re-check shortly after,
             // in case a floating window appears as Recents closes.
             Log.d("CalNyxAppLock", "SCAN skip: recents open pkgs=$pkgs")
+            try {
+                onRecentsDetected("com.android.systemui")
+            } catch (_: Exception) {
+            }
             scheduleWindowRescan()
             return
         }
@@ -874,56 +962,45 @@ class AppLockService : AccessibilityService() {
         // change, not a state change - let the delayed scan below
         // look at it too.
         if (sawInstaller) scheduleUninstallCheck()
-        val session = try {
-            AppLockManager.getUnlockedSession(this)
-        } catch (_: Exception) {
-            null
+        // Self-guard race: a Settings window seen by the poll
+        // schedules a guard check even if no window event fired
+        // for it. Throttled so the 1.2s poll does not re-arm
+        // the check series on every tick.
+        if (checkRecentsText && sawSettings &&
+            now - lastSelfGuardScheduleAt > 3000L
+        ) {
+            lastSelfGuardScheduleAt = now
+            scheduleUninstallCheck()
         }
         for (p in pkgs) {
             if (p == packageName) continue
             if (p !in locked) continue
             if (session != null && session == p) {
-                Log.d("CalNyxAppLock", "SCAN skip locked pkg=$p (live session)")
-                continue
+                // MINI-SCREEN FIX: a live session allows the app
+                // in front, full screen. It does NOT allow the
+                // app shrunk to a mini window floating over
+                // another app / Home - that is leaving the app,
+                // so the session ends and the lock comes back.
+                val state = windowState[p]
+                // Split screen counts too: the locked half is a
+                // mini window next to another app, even while it
+                // is the focused half. A session only ever allows
+                // the app alone, full screen.
+                val miniOverOther = state != null && state.first &&
+                    appWindowPkgs.any { it != p && it != packageName }
+                if (!miniOverOther) {
+                    Log.d("CalNyxAppLock", "SCAN skip locked pkg=$p (live session)")
+                    continue
+                }
+                Log.d("CalNyxAppLock", "SCAN mini window over other app, ending session pkg=$p")
+                try {
+                    AppLockManager.endUnlockedSession(this)
+                } catch (_: Exception) {
+                }
             }
             Log.d("CalNyxAppLock", "SCAN found locked pkg=$p pkgs=$pkgs")
             blockLockedApp(p)
             return
-        }
-    }
-
-    // FIX6: Recents detection that does not depend on the event
-    // className (on this ColorOS no state change ever carries
-    // "Recents" - Recents fires systemui FrameLayout events).
-    // A Recents window is present when any live window's root
-    // class contains "Recents", or when a SystemUI window
-    // contains the exact "Close all" button this phone shows in
-    // Recents. Checked from the poll, so it works even when no
-    // event fires at all.
-    private fun isRecentsWindowPresent(): Boolean {
-        return try {
-            val wins = windows ?: return false
-            for (win in wins) {
-                val root = try {
-                    win.root
-                } catch (_: Exception) {
-                    null
-                } ?: continue
-                try {
-                    val cls = root.className?.toString() ?: ""
-                    if (cls.contains("Recents", ignoreCase = true)) return true
-                    val p = root.packageName?.toString() ?: ""
-                    if (p == "com.android.systemui" && hasExactText(root, "Close all")) return true
-                } finally {
-                    try {
-                        root.recycle()
-                    } catch (_: Exception) {
-                    }
-                }
-            }
-            false
-        } catch (_: Exception) {
-            false
         }
     }
 
@@ -940,7 +1017,15 @@ class AppLockService : AccessibilityService() {
             } catch (_: Exception) {
                 null
             } ?: continue
-            if (hasExactText(child, text, depth + 1)) return true
+            val found = try {
+                hasExactText(child, text, depth + 1)
+            } finally {
+                try {
+                    child.recycle()
+                } catch (_: Exception) {
+                }
+            }
+            if (found) return true
         }
         return false
     }
@@ -1285,14 +1370,16 @@ class AppLockService : AccessibilityService() {
     // generation clears pending.
     private fun scheduleUninstallCheck() {
         try {
-            if (AppLockManager.getLockedPackages(this).isEmpty()) return
+            // Self-guard runs even with no locked apps: CalNyx
+            // itself is protected while App Lock is on.
+            if (!AppLockManager.isEnabled(this)) return
         } catch (_: Exception) {
             return
         }
         uninstallCheckPending = true
         uninstallFollowUps = 0
         val gen = ++uninstallCheckGeneration
-        val delays = longArrayOf(400L, 1200L, 2500L)
+        val delays = longArrayOf(100L, 600L, 1500L)
         for (i in delays.indices) {
             val delay = delays[i]
             val last = i == delays.lastIndex
@@ -1330,7 +1417,7 @@ class AppLockService : AccessibilityService() {
     // Depth-limited, null-safe node search. Children are recycled
     // after they are read; the caller recycles the root.
     private fun nodeContainsText(node: AccessibilityNodeInfo?, text: String, depth: Int = 0): Boolean {
-        if (node == null || depth > 12) return false
+        if (node == null || depth > 20) return false
         val nodeText = node.text?.toString()
         if (nodeText != null && nodeText.contains(text, ignoreCase = true)) return true
         val desc = node.contentDescription?.toString()
@@ -1369,52 +1456,152 @@ class AppLockService : AccessibilityService() {
         try {
             if (!AppLockManager.isEnabled(this)) return
             val locked = AppLockManager.getLockedPackages(this)
-            if (locked.isEmpty()) return
-            val root = try {
-                rootInActiveWindow
-            } catch (_: Exception) {
-                null
-            } ?: return
+            // Every live window, not only the active one: a
+            // Settings page or uninstall dialog can sit in a
+            // non-active window (split / floating / just opened)
+            // while rootInActiveWindow still points elsewhere.
+            val roots = mutableListOf<AccessibilityNodeInfo>()
             try {
-                val rootPkg = root.packageName?.toString() ?: return
-                if (rootPkg == packageName) return
-                val isInstallerWindow = rootPkg == "com.android.packageinstaller" ||
-                    rootPkg == "com.google.android.packageinstaller" ||
-                    rootPkg == "com.coloros.packageinstaller" ||
-                    rootPkg == "com.oppo.packageinstaller"
-                for (pkg in locked) {
-                    val label = appLabel(pkg) ?: continue
-                    val labelFound = nodeContainsText(root, label) ||
-                        nodeContainsText(root, pkg)
-                    if (!labelFound) continue
-                    if (!isInstallerWindow) {
-                        // v9: label + uninstall word + Cancel together.
-                        // English "uninstall" covers "Do you want to
-                        // uninstall this app?"; Bengali "আনইনস্টল" +
-                        // "বাতিল" covers the Bengali dialog.
-                        val hasUninstallWord = nodeContainsText(root, "uninstall") ||
-                            nodeContainsText(root, "আনইনস্টল")
-                        val hasCancel = nodeContainsText(root, "Cancel") ||
-                            nodeContainsText(root, "বাতিল")
-                        if (!hasUninstallWord || !hasCancel) {
-                            // Dialog still populating (label +
-                            // Uninstall are there, Cancel not yet):
-                            // look again shortly, bounded.
-                            if (hasUninstallWord) scheduleUninstallFollowUp()
-                            continue
-                        }
+                rootInActiveWindow?.let { roots.add(it) }
+            } catch (_: Exception) {
+            }
+            try {
+                windows?.forEach { win ->
+                    try {
+                        win.root?.let { roots.add(it) }
+                    } catch (_: Exception) {
                     }
-                    blockUninstall(pkg)
-                    return
                 }
-            } finally {
+            } catch (_: Exception) {
+            }
+            val seen = mutableSetOf<String>()
+            var blocked = false
+            for (root in roots) {
                 try {
-                    root.recycle()
-                } catch (_: Exception) {
+                    if (blocked) continue
+                    val key = (root.packageName?.toString() ?: "") +
+                        "|" + (root.className?.toString() ?: "")
+                    if (key in seen) continue
+                    seen.add(key)
+                    if (checkGuardWindow(root, locked)) blocked = true
+                } finally {
+                    try {
+                        root.recycle()
+                    } catch (_: Exception) {
+                    }
                 }
             }
         } catch (_: Exception) {
         }
+    }
+
+    // One window of the guard check. True when it blocked.
+    private fun checkGuardWindow(
+        root: AccessibilityNodeInfo,
+        locked: Set<String>
+    ): Boolean {
+        val rootPkg = root.packageName?.toString() ?: return false
+        if (rootPkg == packageName) return false
+        val isInstallerWindow = rootPkg == "com.android.packageinstaller" ||
+            rootPkg == "com.google.android.packageinstaller" ||
+            rootPkg == "com.coloros.packageinstaller" ||
+            rootPkg == "com.oppo.packageinstaller" ||
+            rootPkg == "com.samsung.android.packageinstaller"
+
+        // SELF-GUARD (2026-12-21): the pages that can kill
+        // App Lock itself - CalNyx's App-info page (force
+        // stop / clear data / uninstall), its accessibility
+        // service page (the on/off toggle) and its
+        // notification-access page. A Settings window that
+        // names CalNyx together with one of those markers
+        // is blocked like a locked app: Back + decoy, and
+        // the secret code unlocks Settings (session), so
+        // the owner can still manage the phone. Markers
+        // cover English, Catalan (this phone), Spanish and
+        // Bengali. While a Settings session is live EVERY
+        // Settings package is allowed - the pages hop
+        // between Settings variants, and exempting only the
+        // exact package looped the owner back to the decoy.
+        if (AppLockManager.isSettingsPackage(rootPkg)) {
+            val session = try {
+                AppLockManager.getUnlockedSession(this)
+            } catch (_: Exception) {
+                null
+            }
+            val settingsSessionLive = session != null &&
+                AppLockManager.isSettingsPackage(session)
+            if (!settingsSessionLive) {
+                val ownLabel = appLabel(packageName) ?: "CalNyx"
+                val namesCalNyx = nodeContainsText(root, ownLabel) ||
+                    nodeContainsText(root, packageName)
+                if (namesCalNyx) {
+                    val markers = listOf(
+                        "Force stop", "Clear storage", "Clear data",
+                        "Accessibility", "Notification access",
+                        "Força l'aturada", "Esborra l'emmagatzematge",
+                        "Esborra les dades", "Accessibilitat",
+                        "Accés a les notificacions",
+                        "Forzar detención", "Borrar datos",
+                        "Borrar almacenamiento", "Accesibilidad",
+                        "Acceso a notificaciones",
+                        "জোর করে বন্ধ", "ডেটা মুছুন", "অ্যাক্সেসিবিলিটি"
+                    )
+                    if (markers.any { nodeContainsText(root, it) }) {
+                        Log.d(
+                            "CalNyxAppLock",
+                            "BLOCK self-guard settings page"
+                        )
+                        blockUninstall(rootPkg)
+                        return true
+                    }
+                }
+            }
+        }
+
+        // CalNyx itself is uninstall-protected too, not
+        // just the locked apps: uninstalling CalNyx would
+        // remove every lock at once. To uninstall it, turn
+        // App Lock OFF inside the app first.
+        for (pkg in locked + packageName) {
+            val label = appLabel(pkg) ?: continue
+            val labelFound = nodeContainsText(root, label) ||
+                nodeContainsText(root, pkg)
+            if (!labelFound) continue
+            // The label alone is NOT an uninstall: the same
+            // installer window shows it for an install/update
+            // of CalNyx or a locked app, and blocking that
+            // broke legitimate updates. An uninstall word
+            // must be in the window text as well.
+            val hasUninstallWord = nodeContainsText(root, "uninstall") ||
+                nodeContainsText(root, "আনইনস্টল") ||
+                nodeContainsText(root, "desinstal·la") ||
+                nodeContainsText(root, "desinstalar")
+            if (isInstallerWindow) {
+                if (!hasUninstallWord) {
+                    // Dialog may still be populating; look
+                    // again shortly, bounded. A plain install
+                    // window simply never gains the word.
+                    scheduleUninstallFollowUp()
+                    continue
+                }
+            } else {
+                // Label + uninstall word + Cancel together.
+                val hasCancel = nodeContainsText(root, "Cancel") ||
+                    nodeContainsText(root, "বাতিল") ||
+                    nodeContainsText(root, "cancel·la") ||
+                    nodeContainsText(root, "cancelar")
+                if (!hasUninstallWord || !hasCancel) {
+                    // Dialog still populating (label +
+                    // Uninstall are there, Cancel not yet):
+                    // look again shortly, bounded.
+                    if (hasUninstallWord) scheduleUninstallFollowUp()
+                    continue
+                }
+            }
+            blockUninstall(pkg)
+            return true
+        }
+        return false
     }
 
     // UNINSTALL v10: uninstall of a locked app is ALWAYS blocked,
@@ -1506,6 +1693,15 @@ class AppLockService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // A session never survives a service (re)connect: after
+        // a reboot or a service restart the exit that should
+        // have ended it may never have been seen. Ending it
+        // here means one decoy after a mid-use restart - that
+        // is the safe side.
+        try {
+            AppLockManager.endUnlockedSession(this)
+        } catch (_: Exception) {
+        }
         // Orientation guard: re-apply the saved rotation mode
         // (up / down) if the system reset it, and keep watching
         // while a locked mode is saved. No-op in Auto mode.
@@ -1529,7 +1725,9 @@ class AppLockService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_CLICKED // CLIPBOARD: copy-tap trigger
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
         info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        info.notificationTimeout = 0
+        // 100ms coalesces window-event floods; 0 here used to
+        // override the XML value and deliver every event raw.
+        info.notificationTimeout = 100
         serviceInfo = info
         serviceStartedAt = System.currentTimeMillis()
         decoyShowing = false
@@ -1586,6 +1784,7 @@ class AppLockService : AccessibilityService() {
         } catch (_: Exception) {
         }
         // FIX3: start the 1.2s poll (split / floating safety net).
+        blockHandler.removeCallbacks(pollRunnable)
         blockHandler.postDelayed(pollRunnable, 1200L)
         // CLIPBOARD: this service outlives the ClipboardService on
         // Realme (OEM kill / reboot). Register the listener here and
@@ -1624,6 +1823,16 @@ class AppLockService : AccessibilityService() {
             var isCopy = event.text.any {
                 it.toString().trim().equals("Copy", ignoreCase = true)
             }
+            // Pre-filter: the event already carries visible text
+            // and none of it mentions Copy - this click is not a
+            // copy button, so only the source node's
+            // contentDescription is worth one look (icon-only
+            // copy buttons carry the label there). Empty event
+            // text is doubt, and doubt keeps the old full check.
+            val textRulesOutCopy = !isCopy && event.text.isNotEmpty() &&
+                event.text.none {
+                    it.toString().contains("Copy", ignoreCase = true)
+                }
             if (!isCopy) {
                 val src = try {
                     event.source
@@ -1632,10 +1841,11 @@ class AppLockService : AccessibilityService() {
                 }
                 if (src != null) {
                     try {
-                        val label = src.text?.toString()?.trim() ?: ""
                         val desc = src.contentDescription?.toString()?.trim() ?: ""
-                        isCopy = label.equals("Copy", ignoreCase = true) ||
-                            desc.equals("Copy", ignoreCase = true)
+                        isCopy = desc.equals("Copy", ignoreCase = true) ||
+                            (!textRulesOutCopy &&
+                                (src.text?.toString()?.trim() ?: "")
+                                    .equals("Copy", ignoreCase = true))
                     } catch (_: Exception) {
                     } finally {
                         try {
@@ -1651,6 +1861,7 @@ class AppLockService : AccessibilityService() {
     }
 
     private fun setLastForeground(packageName: String?) {
+        if (lastForegroundPkg == packageName) return
         lastForegroundPkg = packageName
         try {
             AppLockManager.setLastForegroundPkg(this, packageName)
@@ -1659,11 +1870,14 @@ class AppLockService : AccessibilityService() {
     }
 
     private fun hasLauncher(packageName: String): Boolean {
-        return try {
+        launcherCache[packageName]?.let { return it }
+        val result = try {
             packageManager.getLaunchIntentForPackage(packageName) != null
         } catch (_: Exception) {
             false
         }
+        launcherCache[packageName] = result
+        return result
     }
 
     // HOME FIX: the default home launcher is a real app switch,
@@ -1671,28 +1885,37 @@ class AppLockService : AccessibilityService() {
     // note). Resolved the standard way, with ACTION_MAIN +
     // CATEGORY_HOME - no manifest change, no new permission.
     private fun isHomePackage(packageName: String): Boolean {
-        return try {
-            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            val info = packageManager.resolveActivity(
-                homeIntent,
-                PackageManager.MATCH_DEFAULT_ONLY
-            )
-            info?.activityInfo?.packageName == packageName
-        } catch (_: Exception) {
-            false
+        val now = System.currentTimeMillis()
+        if (now - homePkgReadAt > 30_000L) {
+            homePkgReadAt = now
+            cachedHomePkg = try {
+                val homeIntent =
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                packageManager.resolveActivity(
+                    homeIntent,
+                    PackageManager.MATCH_DEFAULT_ONLY
+                )?.activityInfo?.packageName
+            } catch (_: Exception) {
+                null
+            }
         }
+        return cachedHomePkg != null && cachedHomePkg == packageName
     }
 
     private fun currentImePkg(): String? {
-        return try {
-            val ime = Settings.Secure.getString(
-                contentResolver,
-                Settings.Secure.DEFAULT_INPUT_METHOD
-            ) ?: return null
-            ime.substringBefore("/").takeIf { it.isNotEmpty() }
-        } catch (_: Exception) {
-            null
+        val now = System.currentTimeMillis()
+        if (now - imePkgReadAt > 30_000L) {
+            imePkgReadAt = now
+            cachedImePkg = try {
+                Settings.Secure.getString(
+                    contentResolver,
+                    Settings.Secure.DEFAULT_INPUT_METHOD
+                )?.substringBefore("/")?.takeIf { it.isNotEmpty() }
+            } catch (_: Exception) {
+                null
+            }
         }
+        return cachedImePkg
     }
 
     private fun isTransient(pkg: String, event: AccessibilityEvent): Boolean {
@@ -1816,7 +2039,6 @@ class AppLockService : AccessibilityService() {
         // phone (the Recents branch above needs "Recents" in
         // the class name, and the 23:02 log had none).
         Log.d("CalNyxAppLock", "EVENT pkg=$pkg cls=$clsName")
-        if (pkg == "com.android.systemui") logWindowList()
         if (clsName.contains("Recents", ignoreCase = true)) {
             onRecentsDetected(pkg)
             return
@@ -1876,9 +2098,15 @@ class AppLockService : AccessibilityService() {
                 }
                 // Fall through: the normal lock check below runs.
             } else {
-                try {
-                    AppLockManager.setSessionLastSeen(this, now)
-                } catch (_: Exception) {
+                // Refresh lastSeen at most every 30s - the stale
+                // limit is 10 minutes, so writing prefs on every
+                // window event was pure waste.
+                if (now - lastSessionSeenWriteAt > 30_000L) {
+                    lastSessionSeenWriteAt = now
+                    try {
+                        AppLockManager.setSessionLastSeen(this, now)
+                    } catch (_: Exception) {
+                    }
                 }
                 Log.d("CalNyxAppLock", "session allow pkg=$pkg")
                 decoyShowing = false

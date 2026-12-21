@@ -64,10 +64,24 @@ object AppLockManager {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    // CACHE (2026-12-21): the accessibility service asks
+    // isEnabled / getLockedPackages on every window event and
+    // every 1.2s poll tick. Both values only ever change through
+    // this object (same process), so keep them in memory and
+    // update the cache on write instead of re-reading prefs -
+    // getStringSet also copied the whole set on every call.
+    @Volatile
+    private var cachedEnabled: Boolean? = null
+
+    @Volatile
+    private var cachedLocked: Set<String>? = null
+
     fun isEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLED, false)
+        cachedEnabled ?: prefs(context).getBoolean(KEY_ENABLED, false)
+            .also { cachedEnabled = it }
 
     fun setEnabled(context: Context, enabled: Boolean) {
+        cachedEnabled = enabled
         val edit = prefs(context).edit().putBoolean(KEY_ENABLED, enabled)
         if (!enabled) {
             edit.remove(KEY_SESSION_PKG)
@@ -77,8 +91,16 @@ object AppLockManager {
             edit.remove(KEY_LAST_FOREGROUND)
             edit.remove(KEY_DECOY_LAUNCH)
             edit.remove(KEY_DECOY_ACTIVE)
+            // commit: a cleared session must never resurrect
+            // after a power loss (apply is async on disk).
+            edit.commit()
+        } else {
+            edit.apply()
+            // Notifications already in the shade from locked
+            // apps must be swept the moment App Lock turns on,
+            // not only when the listener next reconnects.
+            LockedAppNotificationService.requestSweep()
         }
-        edit.apply()
     }
 
     fun getLastForegroundPkg(context: Context): String? =
@@ -139,22 +161,46 @@ object AppLockManager {
     }
 
     fun getLockedPackages(context: Context): Set<String> =
-        prefs(context).getStringSet(KEY_LOCKED, emptySet())?.toSet() ?: emptySet()
+        cachedLocked ?: (prefs(context).getStringSet(KEY_LOCKED, emptySet())
+            ?.toSet() ?: emptySet()).also { cachedLocked = it }
 
     fun setLocked(context: Context, packageName: String, locked: Boolean) {
         val set = getLockedPackages(context).toMutableSet()
         if (locked) set.add(packageName) else set.remove(packageName)
+        cachedLocked = set.toSet()
         val edit = prefs(context).edit().putStringSet(KEY_LOCKED, set)
         if (!locked && getUnlockedSession(context) == packageName) {
             edit.remove(KEY_SESSION_PKG)
             edit.remove(KEY_SESSION_STARTED_AT)
             edit.remove(KEY_SESSION_LAST_SEEN)
+            edit.commit()
+        } else {
+            edit.apply()
         }
-        edit.apply()
+        // A newly locked app's sitting notifications are swept
+        // at once, not left visible until the next reconnect.
+        if (locked) LockedAppNotificationService.requestSweep()
     }
 
     fun isLocked(context: Context, packageName: String): Boolean =
         packageName in getLockedPackages(context)
+
+    // SELF-GUARD (2026-12-21): Settings is where App Lock itself
+    // can be switched off (accessibility toggle, force stop,
+    // clear data, uninstall CalNyx). The service guards those
+    // pages while App Lock is on; the secret code unlocks
+    // Settings like a locked app, so the owner can still manage
+    // the phone after entering it.
+    val SETTINGS_PACKAGES = setOf(
+        "com.android.settings",
+        "com.coloros.settings",
+        "com.oplus.settings",
+        "com.samsung.android.settings",
+        "com.miui.securitycenter"
+    )
+
+    fun isSettingsPackage(packageName: String): Boolean =
+        packageName in SETTINGS_PACKAGES
 
     // STALE-PENDING FIX (2026-11-08): a pending block now carries
     // the time it was set, so the Service can tell a live decoy
@@ -165,11 +211,14 @@ object AppLockManager {
         if (packageName == null) {
             edit.remove(KEY_PENDING)
             edit.remove(KEY_PENDING_AT)
+            // commit: a cleared pending block must not come
+            // back after a power loss.
+            edit.commit()
         } else {
             edit.putString(KEY_PENDING, packageName)
             edit.putLong(KEY_PENDING_AT, System.currentTimeMillis())
+            edit.apply()
         }
-        edit.apply()
     }
 
     fun getPending(context: Context): String? =
@@ -209,11 +258,13 @@ object AppLockManager {
     }
 
     fun clearUnlockedSession(context: Context) {
+        // commit, not apply: ending a session is a security
+        // boundary - a power loss must not resurrect it.
         prefs(context).edit()
             .remove(KEY_SESSION_PKG)
             .remove(KEY_SESSION_STARTED_AT)
             .remove(KEY_SESSION_LAST_SEEN)
-            .apply()
+            .commit()
     }
 
     fun isCalNyxIntervened(context: Context): Boolean =

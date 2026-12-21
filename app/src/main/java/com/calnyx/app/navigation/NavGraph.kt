@@ -172,6 +172,7 @@
 
 package com.calnyx.app.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -263,7 +264,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
@@ -282,15 +282,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.calnyx.app.core.ThemePrefs
 import com.calnyx.app.onboarding.AppPermission
 import com.calnyx.app.onboarding.OnboardingPermissions
-import com.calnyx.app.onboarding.OnboardingPrefs
 import com.calnyx.app.onboarding.PermissionKind
-import com.calnyx.app.onboarding.OnboardingScreen
 import com.calnyx.app.applock.AppLockManager
 import com.calnyx.app.blackhole.BlackHolePickerGuard
 import com.calnyx.app.ball.FloatingBallService
 import com.calnyx.app.moan.MoanControlPrefs
 import com.calnyx.app.navigation.NavStateDatabase
-import com.calnyx.app.navigation.NavStateEntity
 import com.calnyx.app.spy.SpyScreen
 import com.calnyx.app.applock.AppLockScreen
 import com.calnyx.app.hardcore.HardcoreScreen
@@ -395,6 +392,15 @@ sealed class Screen(
             Screen("app_lock", "App Lock", "Locked apps", Icons.Default.Lock)
 }
 
+// Route strings of menuScreens as constants, so startup code
+// (persist check) never has to build the drawer list or its
+// icon vectors just to test membership. Keep in sync with
+// menuScreens below.
+private val MENU_ROUTES = setOf(
+    "normal", "caltape", "scientific", "converter", "numbersystem",
+    "ict", "hardcore", "moan", "network", "clipboard", "blue_film"
+)
+
 // ORDER (2026-11-20): Clipboard sits above Spy in the drawer
 // (swapped - Clipboard was the last item before).
 // ORDER (2026-11-21): Third Eye is the LAST drawer item (new hub:
@@ -442,6 +448,24 @@ private fun wasPrivacyBackgrounded(context: Context): Boolean =
     context.getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE)
         .getBoolean(KEY_WAS_BACKGROUNDED, false)
 
+// START ROUTE (2026-12-21 optimization): the remembered
+// calculator route lives in SharedPreferences now, read
+// synchronously in the first composition, so NavHost composes
+// on the first frame instead of after a Room query (blank
+// screen). The old Room nav_state row is migrated once, in the
+// background, the first time the pref is missing.
+private const val NAV_PREFS = "calnyx_nav"
+private const val KEY_START_ROUTE = "start_route"
+
+private fun savedStartRoute(context: Context): String? =
+    context.getSharedPreferences(NAV_PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_START_ROUTE, null)
+
+private fun saveStartRoute(context: Context, route: String) {
+    context.getSharedPreferences(NAV_PREFS, Context.MODE_PRIVATE)
+        .edit().putString(KEY_START_ROUTE, route).apply()
+}
+
 private fun setPrivacyBackgrounded(context: Context, value: Boolean) {
     val edit = context.getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE)
         .edit().putBoolean(KEY_WAS_BACKGROUNDED, value)
@@ -458,22 +482,12 @@ enum class DrawerUpdateStatus { Idle, Checking, UpToDate, Available }
 fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     val context = LocalContext.current
 
-    // FIRST-RUN INTRODUCTION: show it instead of the calculator
-    // until it is finished (or skipped). Early return, before any
-    // other remember, so the hook order below never changes.
-    var onboardingDone by remember { mutableStateOf(OnboardingPrefs.isDone(context)) }
-    if (!onboardingDone) {
-        OnboardingScreen(
-            darkTheme = darkTheme,
-            onFinish = {
-                OnboardingPrefs.setDone(context)
-                onboardingDone = true
-            }
-        )
-        return
-    }
-
-    val navStateDao = remember { NavStateDatabase.get(context).navStateDao() }
+    // NO INTRODUCTION (2026-12-21): the 6-page first-run
+    // onboarding was removed at the user's request - installing
+    // and opening the app goes straight to the calculator, with
+    // no steps in between. Permissions are still asked only when
+    // the feature that needs them is used, and the full list is
+    // in About.
 
     val navController = rememberNavController()
     // REOPEN RULE (2026-11-08): only Normal / Scientific / CalTape
@@ -481,14 +495,9 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     // below) because the observer and the restore effect both need
     // it, and the old calculatorRoutes val is declared much later.
     // The later val just reuses this set.
-    val rememberedCalculatorRoutes = setOf(
-        Screen.Normal.route,
-        Screen.Scientific.route,
-        Screen.CalTape.route
-    )
-    // Scope for the observer's DB read. The drawer `scope` below is
-    // declared after the observer, so it cannot be used here.
-    val navScope = rememberCoroutineScope()
+    // Route strings, not Screen objects: touching Screen.Normal
+    // here would build its icon vector on the startup path.
+    val rememberedCalculatorRoutes = setOf("normal", "scientific", "caltape")
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
@@ -544,26 +553,20 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         // when the current screen is not one of them. Scientific /
         // CalTape are left alone - they ARE remembered.
         val goToSavedCalculator: () -> Unit = {
-            navScope.launch {
-                val saved = try {
-                    navStateDao.observe().first()?.route
-                } catch (_: Exception) {
-                    null
-                }
-                val target =
-                    if (saved != null && saved in rememberedCalculatorRoutes) saved
-                    else Screen.Normal.route
-                val current = navController.currentBackStackEntry?.destination?.route
-                if (current != null && current !in rememberedCalculatorRoutes) {
-                    try {
-                        navController.navigate(target) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                inclusive = true
-                            }
-                            launchSingleTop = true
+            val saved = savedStartRoute(context)
+            val target =
+                if (saved != null && saved in rememberedCalculatorRoutes) saved
+                else Screen.Normal.route
+            val current = navController.currentBackStackEntry?.destination?.route
+            if (current != null && current !in rememberedCalculatorRoutes) {
+                try {
+                    navController.navigate(target) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            inclusive = true
                         }
-                    } catch (_: Exception) {
+                        launchSingleTop = true
                     }
+                } catch (_: Exception) {
                 }
             }
         }
@@ -687,6 +690,23 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     LaunchedEffect(darkTheme) {
         ThemePrefs.setDarkTheme(context, darkTheme)
     }
+    // App Lock on but Accessibility off = no lock at all, and
+    // silently. Warn once per app open so it is never a
+    // surprise (2026-12-21 audit).
+    LaunchedEffect(Unit) {
+        try {
+            if (AppLockManager.isEnabled(context) &&
+                !AppLockManager.isAccessibilityEnabled(context)
+            ) {
+                Toast.makeText(
+                    context,
+                    "App Lock is on but Accessibility is off - locked apps are not protected",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     var showUpdate by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -714,17 +734,23 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     val updateYellow = Color(0xFFFFB300)
     val updateRed = Color(0xFFE53935)
 
-    // Spin for the checking icon (created always, only read
-    // while Checking, so it costs nothing in other states).
-    val updateSpin by rememberInfiniteTransition(label = "updateSpin").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "updateSpinAngle"
-    )
+    // Spin for the checking icon: the infinite transition only
+    // exists while Checking, so it never ticks (or even gets
+    // created) in the Idle / UpToDate / Available states.
+    val updateSpin = if (updateStatus == DrawerUpdateStatus.Checking) {
+        val spin by rememberInfiniteTransition(label = "updateSpin").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "updateSpinAngle"
+        )
+        spin
+    } else {
+        0f
+    }
 
     // No auto update-check on launch any more (2026-12-21):
     // opening the app stays fast and offline. The drawer's
@@ -732,8 +758,11 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
 
     // App version from PackageManager (BuildConfig is not enabled
     // in build.gradle.kts, so do not use BuildConfig.VERSION_NAME).
-    val appVersion = remember {
-        try {
+    // Read off the composition path: the drawer header and About
+    // show it, and both appear long after this effect lands.
+    var appVersion by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        appVersion = try {
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(
                     context.packageName,
@@ -757,26 +786,51 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     val onPageColor = colorScheme.onBackground
 
     // All menu routes (for detecting a tool screen below).
-    val persistRoutes = remember { menuScreens.map { it.route }.toSet() }
+    val persistRoutes = MENU_ROUTES
     // Only these three calculator screens are remembered across
     // close / reopen. A tool screen must NOT be remembered:
     // reopening must land on the Normal calculator.
     val calculatorRoutes = remember { rememberedCalculatorRoutes }
 
-    var startRoute by remember { mutableStateOf<String?>(null) }
+    // First frame already has the start destination: prefs are
+    // read synchronously here, no Room query, no blank screen.
+    val startRoute = remember {
+        val saved = savedStartRoute(context)
+        if (AppLockManager.isDecoyLaunch(context)) {
+            // DECOY (2026-11-07): lock block theke fresh
+            // start — decoy Normal-ei khulbe, mone rakha
+            // calculator-e (Scientific / CalTape) na.
+            Screen.Normal.route
+        } else if (saved != null && saved in calculatorRoutes) {
+            saved
+        } else {
+            Screen.Normal.route
+        }
+    }
+    // One-time migration from the old Room nav_state row. Runs
+    // in the background and only fills the pref for the NEXT
+    // launch; it never navigates this launch and never
+    // overwrites a route the user picks meanwhile (the persist
+    // effect below writes the pref on any real navigation, and
+    // this effect re-checks that the pref is still missing).
+    var migrationPending by remember {
+        mutableStateOf(savedStartRoute(context) == null)
+    }
     LaunchedEffect(Unit) {
-        val saved = navStateDao.observe().first()?.route
-        startRoute =
-                if (AppLockManager.isDecoyLaunch(context)) {
-                    // DECOY (2026-11-07): lock block theke fresh
-                    // start — decoy Normal-ei khulbe, mone rakha
-                    // calculator-e (Scientific / CalTape) na.
-                    Screen.Normal.route
-                } else if (saved != null && saved in calculatorRoutes) {
-                    saved
-                } else {
-                    Screen.Normal.route
-                }
+        if (!migrationPending) return@LaunchedEffect
+        val saved = try {
+            NavStateDatabase.get(context).navStateDao().observe().first()?.route
+        } catch (_: Exception) {
+            null
+        }
+        if (savedStartRoute(context) == null) {
+            saveStartRoute(
+                context,
+                if (saved != null && saved in calculatorRoutes) saved
+                else Screen.Normal.route
+            )
+        }
+        migrationPending = false
     }
 
     // RESTORE FIX (2026-11-08): process death while in front
@@ -789,17 +843,18 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     // a calculator route, so this returns at once. Decoy launches
     // are unaffected too: the decoy branch above already forces
     // Normal, and the ON_START guard is the one that pops there.
-    LaunchedEffect(startRoute) {
-        startRoute ?: return@LaunchedEffect
+    // Keyed on currentRoute with a once-only guard: on the very
+    // first frame the back stack may not exist yet, so the check
+    // must wait for the first real route instead of giving up.
+    var restoreChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(currentRoute) {
+        if (restoreChecked) return@LaunchedEffect
         val restored = navController.currentBackStackEntry?.destination?.route
                 ?: return@LaunchedEffect
+        restoreChecked = true
         if (restored in calculatorRoutes) return@LaunchedEffect
         if (AppLockManager.isDecoyLaunch(context)) return@LaunchedEffect
-        val saved = try {
-            navStateDao.observe().first()?.route
-        } catch (_: Exception) {
-            null
-        }
+        val saved = savedStartRoute(context)
         val target =
                 if (saved != null && saved in calculatorRoutes) saved
                 else Screen.Normal.route
@@ -816,15 +871,20 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
 
     LaunchedEffect(currentRoute) {
         val route = currentRoute ?: return@LaunchedEffect
+        // While the Room migration is still pending, the initial
+        // route must not be written over the value being
+        // migrated. Any real navigation (route != start) wins
+        // over the migration and is saved at once.
+        if (migrationPending && route == startRoute) return@LaunchedEffect
         if (route in calculatorRoutes) {
             // Normal / Scientific / CalTape: remember it, so
             // reopen restores this calculator.
-            navStateDao.save(NavStateEntity(route = route))
+            saveStartRoute(context, route)
         } else if (route in persistRoutes) {
             // Converter / Base System / ICT / Hardcore / Moan /
             // Third Eye / Clipboard: remember Normal instead, so
             // reopen lands on the Normal calculator, not on the tool.
-            navStateDao.save(NavStateEntity(route = Screen.Normal.route))
+            saveStartRoute(context, Screen.Normal.route)
         }
         // History / BlackHole / BlackHoleSetup / AppLock: do not touch
         // the saved route. BlackHole is already popped to Normal
@@ -898,11 +958,10 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         val topBarCircle = windowW * 0.133f // 48dp
         val topBarHit = windowW * 0.155f // 56dp
         val topBarIcon = windowW * 0.061f // 22dp
-        val start = startRoute
-        if (start != null) {
+        run {
             NavHost(
                     navController = navController,
-                    startDestination = start,
+                    startDestination = startRoute,
                     modifier = Modifier.fillMaxSize(),
                     // SCREEN ANIMATION (2026-12-21): screens used
                     // to swap instantly (Enter/Exit None), which
@@ -1117,7 +1176,7 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                 UpdateDialog(onDismiss = { showUpdate = false })
             }
             if (showAbout) {
-                AboutDialog(
+                AboutPage(
                     appVersion = appVersion,
                     darkTheme = darkTheme,
                     screenMin = minOf(windowW, windowH),
@@ -1465,7 +1524,7 @@ private fun TopBarCircleButton(
 // mechanism), a description of the app, and a Developer Contact
 // row (tap it to open masudibnbelat.vercel.app in the browser).
 @Composable
-private fun AboutDialog(
+private fun AboutPage(
         appVersion: String,
         darkTheme: Boolean,
         screenMin: Dp, // % base: screen-er choto dik (windowW/windowH theke)
@@ -1549,16 +1608,39 @@ private fun AboutDialog(
         } catch (_: Exception) {
         }
     }
-    Dialog(onDismissRequest = onClose) {
-        Box(
-                modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(dlgCorner))
-                        .background(cardBg)
-                        .padding(dlgPad)
-        ) {
-            Column(
+    // FULL PAGE (2026-12-21): the i button opens About as a
+    // full-screen page with a back button, not a modal.
+    BackHandler { onClose() }
+    Box(
+            modifier = Modifier.fillMaxSize()
+                    .background(colorScheme.background)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
                     modifier = Modifier.fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .padding(horizontal = dlgGapSm, vertical = dlgGapSm),
+                    verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = onPageColor
+                    )
+                }
+                Text(
+                        text = "About",
+                        fontSize = fTitle,
+                        fontWeight = FontWeight.Bold,
+                        color = onPageColor
+                )
+            }
+            Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = dlgPad, vertical = dlgGap),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(dlgGap)
             ) {
@@ -1747,23 +1829,6 @@ private fun AboutDialog(
                             fontSize = fBtn,
                             fontWeight = FontWeight.SemiBold,
                             color = onPageColor
-                    )
-                }
-                // Close (black / white filled button, same as
-                // Check for updates above: background onPageColor,
-                // text cardBg - black in light mode, white in dark).
-                Box(
-                        modifier = Modifier.fillMaxWidth().height(dlgBtnHSm)
-                                .clip(RoundedCornerShape(dlgCornerSm))
-                                .background(onPageColor)
-                                .clickable { onClose() },
-                        contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                            text = "Close",
-                            fontSize = fBtn,
-                            fontWeight = FontWeight.Medium,
-                            color = cardBg
                     )
                 }
             }

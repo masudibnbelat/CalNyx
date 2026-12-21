@@ -92,23 +92,21 @@
 <!--   in Settings, or the service never runs. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- PERMISSION CLEANUP (2026-12-21): VIBRATE, READ_PHONE_STATE
-         and FOREGROUND_SERVICE_DATA_SYNC removed - no feature uses
-         them (Clipboard runs as specialUse). Every permission left
+    <!-- PERMISSION CLEANUP (2026-12-21): VIBRATE, READ_PHONE_STATE,
+         FOREGROUND_SERVICE_DATA_SYNC, ACCESS_NETWORK_STATE (auto
+         update-check is gone, nothing reads network state) and
+         MODIFY_AUDIO_SETTINGS (volume APIs used here do not need
+         it) removed - no feature uses them. Every permission left
          below is used by a feature and is asked for only when that
          feature is used, never all at once on first open. -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Auto update check: lets the app see whether WiFi / mobile
-         data is up. Normal permission, no runtime prompt. -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -157,7 +155,7 @@
 
     <application
         android:name=".core.CalNyxApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

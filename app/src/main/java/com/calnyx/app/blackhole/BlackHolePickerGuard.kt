@@ -10,7 +10,7 @@
 // BlackHoleScreen sets this guard just before launching the picker
 // (and the system delete-confirm dialog), and clears it in the
 // result callback. NavGraph's ON_STOP skips the privacy close
-// while the guard is open. The 10-minute expiry is a safety net:
+// while the guard is open. The 2-minute expiry is a safety net:
 // if a launch ever fails or a result is lost, the guard cannot
 // stick forever and leave the blackhole open after a real exit.
 package com.calnyx.app.blackhole
@@ -29,7 +29,7 @@ object BlackHolePickerGuard {
         fun isPickerOpen(): Boolean {
                 val started = openedAtMs
                 if (started == 0L) return false
-                if (System.currentTimeMillis() - started > 10L * 60L * 1000L) {
+                if (System.currentTimeMillis() - started > 2L * 60L * 1000L) {
                         openedAtMs = 0L
                         return false
                 }

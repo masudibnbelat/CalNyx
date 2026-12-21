@@ -16,8 +16,6 @@ Lcom/calnyx/app/theme/ColorKt;
 Lcom/calnyx/app/theme/TypeKt;
 Lcom/calnyx/app/calculator/NormalCalculatorScreenKt;
 Lcom/calnyx/app/calculator/CalculatorViewModel;
-Lcom/calnyx/app/onboarding/OnboardingScreenKt;
-Lcom/calnyx/app/onboarding/OnboardingPrefs;
 Lcom/calnyx/app/data/AppDatabase;
 Lcom/calnyx/app/data/CalNyxRepository;
 Lcom/calnyx/app/icons/AccessibilityNewKt;

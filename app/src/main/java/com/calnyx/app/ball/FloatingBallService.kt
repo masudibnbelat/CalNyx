@@ -205,6 +205,11 @@ class FloatingBallService : Service() {
     // show() and onDestroy().
     private val mainHandler = Handler(Looper.getMainLooper())
     private var reshowRunnable: Runnable? = null
+    // Once startForeground has succeeded, UPDATE/HIDE/SHOW
+    // (plain startService intents) must not rebuild the
+    // notification and re-foreground on every slider tick.
+    private var foregroundStarted = false
+    private var cachedNotification: Notification? = null
 
     private fun dpToPx(dp: Int): Int =
         TypedValue.applyDimension(
@@ -370,6 +375,8 @@ class FloatingBallService : Service() {
         }
         if (intent?.action == ACTION_STOP) {
             removeBall()
+            foregroundStarted = false
+            cachedNotification = null
             stopForeground(true)
             stopSelf()
             return START_NOT_STICKY
@@ -380,24 +387,35 @@ class FloatingBallService : Service() {
             bringBallToFront()
             return START_STICKY
         }
-        var foregroundOk = false
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIF_ID,
-                    createNotification(),
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
-            } else {
-                startForeground(NOTIF_ID, createNotification())
-            }
-            foregroundOk = true
-        } catch (_: Exception) {
+        // UPDATE/HIDE/SHOW arrive by plain startService while
+        // already foreground: skip the notification rebuild +
+        // startForeground entirely. A real (re)start still
+        // foregrounds, reusing the cached notification.
+        val alreadyForeground = foregroundStarted &&
+            intent?.action in listOf(ACTION_UPDATE, ACTION_HIDE, ACTION_SHOW)
+        var foregroundOk = alreadyForeground
+        if (!alreadyForeground) {
+            val notification = cachedNotification ?: createNotification()
+                .also { cachedNotification = it }
             try {
-                startForeground(NOTIF_ID, createNotification())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    startForeground(
+                        NOTIF_ID,
+                        notification,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                } else {
+                    startForeground(NOTIF_ID, notification)
+                }
                 foregroundOk = true
             } catch (_: Exception) {
+                try {
+                    startForeground(NOTIF_ID, notification)
+                    foregroundOk = true
+                } catch (_: Exception) {
+                }
             }
+            if (foregroundOk) foregroundStarted = true
         }
         if (!foregroundOk) {
             // Started as a foreground service but refused: stop
@@ -731,6 +749,8 @@ class FloatingBallService : Service() {
     override fun onDestroy() {
         reshowRunnable?.let { mainHandler.removeCallbacks(it) }
         reshowRunnable = null
+        foregroundStarted = false
+        cachedNotification = null
         removeBall()
         super.onDestroy()
     }

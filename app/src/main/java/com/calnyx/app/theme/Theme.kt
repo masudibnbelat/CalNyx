@@ -21,7 +21,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,8 +128,9 @@ fun CalNyxTheme(
     val view = LocalView.current
 
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
+        // Only on an actual theme change, not every recomposition.
+        LaunchedEffect(effectiveDark, colorScheme.surface) {
+            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
             window.statusBarColor = colorScheme.surface.toArgb()
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !effectiveDark
         }

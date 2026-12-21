@@ -85,6 +85,13 @@ class CalTapeViewModel(application: Application) : AndroidViewModel(application)
     private val _showPendingOp = MutableStateFlow(false)
     val showPendingOp: StateFlow<Boolean> = _showPendingOp
 
+    // True after "=" on an entry that cannot be calculated
+    // (invalid expression, division by zero): the entry stays
+    // on screen marked Error instead of silently committing a
+    // TOTAL row or a ÷0 line.
+    private val _entryError = MutableStateFlow(false)
+    val entryError: StateFlow<Boolean> = _entryError
+
     private val _canRedo = MutableStateFlow(false)
     val canRedo: StateFlow<Boolean> = _canRedo
 
@@ -202,6 +209,7 @@ class CalTapeViewModel(application: Application) : AndroidViewModel(application)
     // ---------------- Keys ----------------
 
     fun onKey(label: String) {
+        if (label != "=") _entryError.value = false
         when (label) {
             "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" -> appendDigits(label)
             "." -> appendDot()
@@ -212,6 +220,11 @@ class CalTapeViewModel(application: Application) : AndroidViewModel(application)
                 // entry; with an empty entry it clears the whole sheet.
                 if (_input.value.isNotEmpty()) {
                     _input.value = ""
+                } else if (_showPendingOp.value) {
+                    // Pending operator showing: AC cancels just
+                    // that, never the whole sheet.
+                    _pendingOp.value = "+"
+                    _showPendingOp.value = false
                 } else {
                     clearTape()
                 }
@@ -227,8 +240,15 @@ class CalTapeViewModel(application: Application) : AndroidViewModel(application)
                     // total (10000 on the tape, −10% -> entry 1000,
                     // committed as −1000, total 9000). With × or ÷
                     // pending it is a plain hundredth.
-                    val converted = when (_pendingOp.value) {
-                        "+", "-" -> total.value * value / 100.0
+                    // First entry on an empty tape has no total
+                    // to take a percent OF: 50% is 0.50, not 0.
+                    val tapeEmpty = lines.value.none {
+                        splitNote(it.expression).first != "TOTAL"
+                    }
+                    val converted = when {
+                        tapeEmpty -> value / 100.0
+                        _pendingOp.value == "+" || _pendingOp.value == "-" ->
+                            total.value * value / 100.0
                         else -> value / 100.0
                     }
                     _input.value = plain(converted)
@@ -262,6 +282,10 @@ class CalTapeViewModel(application: Application) : AndroidViewModel(application)
                 // the NEXT number: 69 [−] 25 [=] gives +69 then −25.
                 // The new pending symbol shows immediately.
                 val value = entry.toDoubleOrNull() ?: return
+                if (_pendingOp.value == "/" && value == 0.0) {
+                    _entryError.value = true
+                    return
+                }
                 val commitOp = _pendingOp.value
                 val newTotal = applyOp(total.value, commitOp, value)
                 insertLine(commitOp, value, newTotal)
@@ -277,20 +301,55 @@ class CalTapeViewModel(application: Application) : AndroidViewModel(application)
     // bracket expression), commits it with the pending operator, then
     // writes the subtotal row.
     private fun onEnter() {
-        val value = evaluateEntry()
-        if (value != null) {
-            val newTotal = applyOp(total.value, _pendingOp.value, value)
-            insertLine(_pendingOp.value, value, newTotal)
-            _input.value = ""
-            clearRedo()
-            insertTotalRow(newTotal)
-        } else {
+        if (_input.value.isEmpty()) {
             val last = lines.value.lastOrNull()
             if (last != null && splitNote(last.expression).first != "TOTAL") {
                 insertTotalRow(total.value)
             }
+            _showPendingOp.value = false
+            _pendingOp.value = "+"
+            return
         }
+        val value = evaluateEntry()
+        if (value == null || (_pendingOp.value == "/" && value == 0.0)) {
+            // Invalid entry / division by zero: keep it on
+            // screen marked Error, commit nothing.
+            _entryError.value = true
+            return
+        }
+        _entryError.value = false
+        val newTotal = applyOp(total.value, _pendingOp.value, value)
+        // Entry and its TOTAL row in ONE coroutine, in order -
+        // separate launches could insert TOTAL first and fold
+        // a subtotal that excludes the entry.
+        val sheetId = _currentSheetId.value
+        if (sheetId != null) {
+            val op = _pendingOp.value
+            viewModelScope.launch {
+                dao.insert(
+                    HistoryEntity(
+                        expression = op + plain(value),
+                        result = plain(newTotal),
+                        calculatorType = TAPE_TYPE,
+                        worksheetId = sheetId
+                    )
+                )
+                dao.insert(
+                    HistoryEntity(
+                        expression = "TOTAL",
+                        result = plain(newTotal),
+                        calculatorType = TAPE_TYPE,
+                        worksheetId = sheetId
+                    )
+                )
+            }
+        }
+        _input.value = ""
+        clearRedo()
         _showPendingOp.value = false
+        // Next entry starts as a plain + figure; the old ×/÷
+        // must not silently apply to it.
+        _pendingOp.value = "+"
     }
 
     fun undo() {
@@ -450,9 +509,26 @@ class CalTapeViewModel(application: Application) : AndroidViewModel(application)
                             expr[opIndex - 1] == ')' || expr[opIndex - 1] == '%')
 
             expr = if (isBinaryPlusMinus) {
-                // % of the whole left side: A op B% -> A op ((A)*B/100)
-                val left = expr.substring(0, opIndex)
-                left + op + "((" + left + ")*" + operand + "/100)" + expr.substring(pct + 1)
+                // % of the left side at the same bracket level:
+                // (100+10%)*2 = 220, not 120.
+                var levelStart = 0
+                var depth = 0
+                var i = opIndex - 1
+                while (i >= 0) {
+                    if (expr[i] == ')') depth++
+                    if (expr[i] == '(') {
+                        if (depth == 0) {
+                            levelStart = i + 1
+                            break
+                        }
+                        depth--
+                    }
+                    i--
+                }
+                val base = expr.substring(levelStart, opIndex)
+                expr.substring(0, levelStart) + base + op +
+                        "((" + base + ")*" + operand + "/100)" +
+                        expr.substring(pct + 1)
             } else {
                 // Plain hundredth: B% -> (B/100)
                 expr.substring(0, bStart) + "(" + operand + "/100)" + expr.substring(pct + 1)
@@ -527,10 +603,13 @@ class CalTapeViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun plain(value: Double): String {
+        // Never scientific notation: a stored 1.0E-4 came back in
+        // the edit panel as 1.04 after one key press.
         return if (value % 1.0 == 0.0 && kotlin.math.abs(value) < 1e15) {
             value.toLong().toString()
         } else {
-            value.toString()
+            java.math.BigDecimal.valueOf(value)
+                .stripTrailingZeros().toPlainString()
         }
     }
 }

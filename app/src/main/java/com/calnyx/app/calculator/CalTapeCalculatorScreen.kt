@@ -20,6 +20,8 @@
 // output, not UI theme.
 package com.calnyx.app.calculator
 
+import java.text.DecimalFormatSymbols
+
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Paint
@@ -193,9 +195,16 @@ private data class TapePalette(
 // truth. The TapePalette shape itself is unchanged: every place
 // that read palette.bg / palette.keyNum / ... works as before.
 
-private val moneyFormat = DecimalFormat("#,##0.00")
+private val moneyFormat =
+    DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US)).apply {
+        // Money rounds half-up (0.125 -> 0.13), not banker's.
+        roundingMode = java.math.RoundingMode.HALF_UP
+    }
 
-private fun fmtMoney(value: Double): String = moneyFormat.format(value)
+private fun fmtMoney(value: Double): String {
+    val formatted = moneyFormat.format(value)
+    return if (formatted == "-0.00") "0.00" else formatted
+}
 
 // B/W rule for the whole tape: every operator is the text colour.
 // The SYMBOL (+ − × ÷) tells them apart, not a colour.
@@ -236,6 +245,7 @@ fun CalTapeCalculatorScreen(
     val total by viewModel.total.collectAsState()
     val pendingOp by viewModel.pendingOp.collectAsState()
     val showPendingOp by viewModel.showPendingOp.collectAsState()
+    val entryError by viewModel.entryError.collectAsState()
     val canRedo by viewModel.canRedo.collectAsState()
     val sheets by viewModel.sheets.collectAsState()
     val currentSheetId by viewModel.currentSheetId.collectAsState()
@@ -450,7 +460,19 @@ fun CalTapeCalculatorScreen(
                     OutlinedTextField(
                         value = editAmount,
                         onValueChange = { newValue ->
-                            editAmount = newValue.filter { it.isDigit() || it == '.' }
+                            // One dot, an optional leading minus,
+                            // sane length - 1.2.3 and 400-digit
+                            // Infinity amounts are impossible.
+                            val cleaned = buildString {
+                                for (c in newValue) {
+                                    when {
+                                        c.isDigit() -> append(c)
+                                        c == '.' && !contains('.') -> append(c)
+                                        c == '-' && isEmpty() -> append(c)
+                                    }
+                                }
+                            }
+                            if (cleaned.length <= 18) editAmount = cleaned
                         },
                         singleLine = true,
                         label = { Text("Amount") },
@@ -500,9 +522,14 @@ fun CalTapeCalculatorScreen(
                                 viewModel.setLineNote(lineToEdit, editNote)
                             } else {
                                 val value = editAmount.toDoubleOrNull()
-                                if (value != null) {
-                                    viewModel.updateLine(lineToEdit, editOp, value, editNote)
+                                if (value == null || !value.isFinite()) {
+                                    // Keep the panel open: closing
+                                    // here looked like a save that
+                                    // silently lost the amount.
+                                    feedback = "Invalid amount"
+                                    return@TextButton
                                 }
+                                viewModel.updateLine(lineToEdit, editOp, value, editNote)
                             }
                             editTarget = null
                         }
@@ -915,7 +942,9 @@ fun CalTapeCalculatorScreen(
                                 // so nothing ever jumps sideways. Symbol
                                 // and number take the operator's colour:
                                 // + and × green, − and ÷ red.
-                                val lineColor = opColor(pendingOp, palette)
+                                val lineColor =
+                                    if (entryError) palette.red
+                                    else opColor(pendingOp, palette)
                                 val pendingEntrance = remember { Animatable(0f) }
                                 LaunchedEffect(Unit) {
                                     pendingEntrance.animateTo(
@@ -955,7 +984,11 @@ fun CalTapeCalculatorScreen(
                                             modifier = Modifier.width(windowW * 0.078f)
                                         )
                                         Text(
-                                            displayEntry(input),
+                                            if (entryError) {
+                                                displayEntry(input) + "  Error"
+                                            } else {
+                                                displayEntry(input)
+                                            },
                                             color = lineColor,
                                             fontSize = (minDim.value * 0.055f * compactFontScale).sp,
                                             fontWeight = FontWeight.Medium,
@@ -1747,7 +1780,7 @@ private fun exportTapePdf(context: Context, sheetName: String, lines: List<Histo
                 styled.add(op + " " + fmtMoney(value).padStart(13) + suffix to black)
             }
         }
-        val dateText = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
+        val dateText = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date())
 
         val pageWidth = 595 // A4 at 72 pt/inch
         val pageHeight = 842

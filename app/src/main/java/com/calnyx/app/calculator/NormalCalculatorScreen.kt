@@ -181,6 +181,8 @@
 // for its one-shot pop, and never touches the new one.
 package com.calnyx.app.calculator
 
+import java.util.Locale
+
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -275,7 +277,12 @@ fun NormalCalculatorScreen(
         // RESULT ANIMATION OFF: "=" chaple final answer ekbare
         // exact value-tei dekhabe - ager counting/ticker animation
         // (animateFloatAsState, 400ms) tule deoa hoyeche.
-        val history by historyViewModel.history.collectAsState()
+        // History is only collected once the history page is
+        // actually headed for (pager target/current = page 0),
+        // so opening the calculator never touches the history
+        // database. Once wanted it stays collected, exactly as
+        // before.
+        var historyWanted by remember { mutableStateOf(false) }
         var scientificExpanded by remember { mutableStateOf(false) }
         var pullAccum by remember { mutableFloatStateOf(0f) }
         // NTH ROOT (V15): degree ViewModel-e save thake (default 3).
@@ -284,10 +291,23 @@ fun NormalCalculatorScreen(
         var showRootPicker by remember { mutableStateOf(false) }
         var customRootText by remember { mutableStateOf("") }
         val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
+        LaunchedEffect(pagerState.currentPage, pagerState.targetPage) {
+            if (pagerState.currentPage == 0 || pagerState.targetPage == 0) {
+                historyWanted = true
+            }
+        }
+        val history = if (historyWanted) {
+            historyViewModel.history.collectAsState().value
+        } else {
+            emptyList()
+        }
         val scope = rememberCoroutineScope()
         val view = LocalView.current
         val statusBg = MaterialTheme.colorScheme.background
-        SideEffect {
+        // Only when the theme actually changes, not on every
+        // recomposition (every key press used to rewrite the
+        // window bar colours).
+        LaunchedEffect(darkTheme, statusBg) {
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val bg = statusBg.toArgb()
@@ -350,7 +370,15 @@ fun NormalCalculatorScreen(
                 onOpenBlackHoleSetup()
         }
         fun handleKeyLabel(label: String) {
-                if (label == "=" && BlackHolePrefs.matches(context, expression.trim())) {
+                if (label == "=" && BlackHolePrefs.matches(
+                                context,
+                                expression.trim(),
+                                // Wrong guesses only count on a live
+                                // decoy (real unlock attempt); ordinary
+                                // calculator "=" never counts.
+                                countFailure = AppLockManager.isLiveDecoy(context) &&
+                                        AppLockManager.getPending(context) != null
+                        )) {
                         viewModel.onButtonClick("AC")
                         val pending = AppLockManager.getPending(context)
                         // STALE-PENDING FIX (2026-11-08): the secret
@@ -373,7 +401,10 @@ fun NormalCalculatorScreen(
                         // time while pending is intact, because
                         // NavGraph clears it on every ON_RESUME.
                         val liveDecoy = AppLockManager.isLiveDecoy(context)
-                        if (liveDecoy && pending != null && AppLockManager.isEnabled(context) && AppLockManager.isLocked(context, pending)) {
+                        if (liveDecoy && pending != null && AppLockManager.isEnabled(context) &&
+                                        (AppLockManager.isLocked(context, pending) ||
+                                                pending == context.packageName ||
+                                                AppLockManager.isSettingsPackage(pending))) {
                                 AppLockManager.setUnlockedSession(context, pending)
                                 val launchIntent = context.packageManager.getLaunchIntentForPackage(pending)
                                 if (launchIntent != null) {
@@ -1653,7 +1684,7 @@ val keypadSection: @Composable () -> Unit = {
                                                                 ) {
                                                                         SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "1", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("1") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "sin⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("asin") }) })
                                                                         SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "2", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("2") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "cos⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("acos") }) })
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "3", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("3") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "tan⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("tan") }) })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "3", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("3") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "tan⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("atan") }) })
                                                                         CalculatorButton(rectangular = isCompactWindow, text = "+", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { handleKeyLabel("+") })
                                                                 }
                                                                 Row(
@@ -2334,7 +2365,7 @@ private fun dayLabel(timestamp: Long): String {
         return when {
                 isSameDay(itemCalendar, today) -> "Today"
                 isSameDay(itemCalendar, yesterday) -> "Yesterday"
-                else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(timestamp))
+                else -> SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(timestamp))
         }
 }
 

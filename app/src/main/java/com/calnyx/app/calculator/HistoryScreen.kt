@@ -7,6 +7,8 @@
 // FILE: app/src/main/java/com/calnyx/app/ui/screens/HistoryScreen.kt
 package com.calnyx.app.calculator
 
+import java.util.Locale
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -169,7 +171,7 @@ private fun dayLabel(timestamp: Long): String {
     return when {
         isSameDay(itemCalendar, today) -> "Today"
         isSameDay(itemCalendar, yesterday) -> "Yesterday"
-        else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(timestamp))
+        else -> SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(timestamp))
     }
 }
 

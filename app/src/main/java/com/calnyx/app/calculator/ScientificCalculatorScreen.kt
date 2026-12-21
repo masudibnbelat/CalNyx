@@ -40,6 +40,8 @@
 //     animations stay: those are feedback, not decoration.
 package com.calnyx.app.calculator
 
+import java.util.Locale
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -775,7 +777,7 @@ private fun dayLabel(timestamp: Long): String {
     return when {
         isSameDay(itemCalendar, today) -> "Today"
         isSameDay(itemCalendar, yesterday) -> "Yesterday"
-        else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(timestamp))
+        else -> SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(timestamp))
     }
 }
 

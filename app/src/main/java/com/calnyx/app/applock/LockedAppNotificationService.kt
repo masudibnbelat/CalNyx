@@ -42,11 +42,16 @@ package com.calnyx.app.applock
 
 import android.app.Notification
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
 
 class LockedAppNotificationService : NotificationListenerService() {
+
+    // App label read once, not on every overlay-notice check.
+    private var cachedAppLabel: String? = null
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn ?: return
@@ -67,6 +72,10 @@ class LockedAppNotificationService : NotificationListenerService() {
             if (!AppLockManager.isEnabled(this)) return
             // isLocked() is exactly "pkg is in the locked set".
             if (!AppLockManager.isLocked(this, pkg)) return
+            // The app is unlocked and in use right now (live
+            // session): its notifications are the owner's to
+            // see, never cancel them.
+            if (AppLockManager.getUnlockedSession(this) == pkg) return
             cancelNotification(notification.key)
         } catch (_: Exception) {
         }
@@ -74,6 +83,20 @@ class LockedAppNotificationService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        instance = this
+        sweep()
+    }
+
+    override fun onListenerDisconnected() {
+        if (instance == this) instance = null
+        super.onListenerDisconnected()
+    }
+
+    // Sweep notifications already sitting in the shade. Runs on
+    // connect, and again whenever App Lock is enabled or an app
+    // is newly locked (requestSweep) - otherwise a notification
+    // posted before the lock stayed visible indefinitely.
+    private fun sweep() {
         // Sweep the overlay notice too, in case it is already
         // sitting in the shade when the listener connects.
         try {
@@ -87,15 +110,16 @@ class LockedAppNotificationService : NotificationListenerService() {
             }
         } catch (_: Exception) {
         }
-        // Hide notifications already sitting in the shade (posted
-        // before this service connected, or before the app was locked).
         try {
             if (!AppLockManager.isEnabled(this)) return
             val locked = AppLockManager.getLockedPackages(this)
             if (locked.isEmpty()) return
+            val session = AppLockManager.getUnlockedSession(this)
             for (sbn in activeNotifications) {
                 val pkg = sbn.packageName
                 if (pkg == packageName) continue
+                // Live unlocked session: leave its notifications.
+                if (pkg == session) continue
                 if (pkg in locked) {
                     try {
                         cancelNotification(sbn.key)
@@ -118,11 +142,11 @@ class LockedAppNotificationService : NotificationListenerService() {
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
             val combined = "$title $text"
-            val appName = try {
+            val appName = cachedAppLabel ?: try {
                 packageManager.getApplicationLabel(applicationInfo).toString()
             } catch (_: Exception) {
                 "CalNyx"
-            }
+            }.also { cachedAppLabel = it }
             combined.contains("displaying over other apps", ignoreCase = true) &&
                 combined.contains(appName, ignoreCase = true)
         } catch (_: Exception) {
@@ -131,22 +155,51 @@ class LockedAppNotificationService : NotificationListenerService() {
     }
 
     companion object {
+        @Volatile
+        private var instance: LockedAppNotificationService? = null
+
+        // AppLockManager calls this when App Lock is enabled or
+        // the locked set grows. No-op when the listener is not
+        // connected (no Notification access granted).
+        fun requestSweep() {
+            val svc = instance ?: return
+            try {
+                Handler(Looper.getMainLooper()).post {
+                    try {
+                        svc.sweep()
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         private const val PREFS_HIDE = "notification_hide_prefs"
         private const val KEY_HIDE_OVERLAY = "hide_overlay_notification"
 
         // The overlay-notice toggle (default ON - the user asked
         // for the notice to be hidden). Read by the intro + About
         // list; written by the toggle there.
+        // Cached toggle: read on every posted notification,
+        // written only from the About/intro toggle, which
+        // updates the cache in the same call.
+        @Volatile
+        private var cachedHideOverlay: Boolean? = null
+
         fun isOverlayNotificationHidden(context: Context): Boolean {
-            return try {
+            cachedHideOverlay?.let { return it }
+            val value = try {
                 context.getSharedPreferences(PREFS_HIDE, Context.MODE_PRIVATE)
                     .getBoolean(KEY_HIDE_OVERLAY, true)
             } catch (_: Exception) {
                 true
             }
+            cachedHideOverlay = value
+            return value
         }
 
         fun setOverlayNotificationHidden(context: Context, hidden: Boolean) {
+            cachedHideOverlay = hidden
             try {
                 context.getSharedPreferences(PREFS_HIDE, Context.MODE_PRIVATE)
                     .edit().putBoolean(KEY_HIDE_OVERLAY, hidden).apply()

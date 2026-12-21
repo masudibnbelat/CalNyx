@@ -396,7 +396,11 @@ private fun convertValue(
     to: ConverterUnit
 ): Double {
     if (category.isTemperature) {
-        return fromCelsius(toCelsius(value, from.symbol), to.symbol)
+        val celsius = toCelsius(value, from.symbol)
+        // Below absolute zero is not a temperature: show "—"
+        // instead of -226.85 K.
+        if (celsius < -273.15 - 1e-9) return Double.NaN
+        return fromCelsius(celsius, to.symbol)
     }
     return value * from.toBase / to.toBase
 }
@@ -405,10 +409,11 @@ private fun formatConverted(value: Double): String {
     if (value.isNaN() || value.isInfinite()) return "—"
     if (value == 0.0) return "0"
     val a = abs(value)
+    // Significant digits, not decimal places: 1000000.01 mm is
+    // 1000.00001 m, and %.4f used to print that as plain 1000.
     val raw = when {
         a >= 1e15 || a < 1e-9 -> String.format(Locale.US, "%.6e", value)
-        a >= 1000.0 -> String.format(Locale.US, "%.4f", value)
-        a >= 1.0 -> String.format(Locale.US, "%.6f", value)
+        a >= 1.0 -> String.format(Locale.US, "%.12g", value)
         else -> String.format(Locale.US, "%.10f", value)
     }
     return trimFormattedNumber(raw)

@@ -1,5 +1,7 @@
 package com.calnyx.app.calculator
 
+import java.util.Locale
+
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
@@ -29,11 +31,11 @@ import net.objecthunter.exp4j.function.Function as Exp4jFunction
 //    silently become 242. Starts at 0, like a real calculator.
 class CalculatorViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository: CalNyxRepository
-
-    init {
+    // Lazy: only "=" saving a history entry needs the database,
+    // so opening a calculator never touches it.
+    private val repository: CalNyxRepository by lazy {
         val db = (application as CalNyxApp).database
-        repository = CalNyxRepository(db.worksheetDao(), db.historyDao())
+        CalNyxRepository(db.worksheetDao(), db.historyDao())
     }
 
     // Which calculator is using this instance — history entries are
@@ -126,6 +128,33 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     return (a / gcdLong(a, b) * b).toDouble()
                 }
             }
+
+    // Degree trig as real functions (2026-12-21 audit): the old
+    // text rewrite asin( -> ((180/pi)*asin( opened a bracket that
+    // only closed at the very end, so asin(1)+5 multiplied the
+    // +5 by 180/pi too. tand(90) is undefined, not 1.6e16.
+    private val sindFunction = object : Exp4jFunction("sind", 1) {
+        override fun apply(vararg a: Double) = kotlin.math.sin(Math.toRadians(a[0]))
+    }
+    private val cosdFunction = object : Exp4jFunction("cosd", 1) {
+        override fun apply(vararg a: Double) = kotlin.math.cos(Math.toRadians(a[0]))
+    }
+    private val tandFunction = object : Exp4jFunction("tand", 1) {
+        override fun apply(vararg a: Double): Double {
+            val norm = ((a[0] % 180.0) + 180.0) % 180.0
+            return if (norm == 90.0) Double.NaN
+            else kotlin.math.tan(Math.toRadians(a[0]))
+        }
+    }
+    private val asindFunction = object : Exp4jFunction("asind", 1) {
+        override fun apply(vararg a: Double) = Math.toDegrees(kotlin.math.asin(a[0]))
+    }
+    private val acosdFunction = object : Exp4jFunction("acosd", 1) {
+        override fun apply(vararg a: Double) = Math.toDegrees(kotlin.math.acos(a[0]))
+    }
+    private val atandFunction = object : Exp4jFunction("atand", 1) {
+        override fun apply(vararg a: Double) = Math.toDegrees(kotlin.math.atan(a[0]))
+    }
 
     fun setCursorPosition(position: Int) {
         _cursorPosition.value = position.coerceIn(0, _expression.value.length)
@@ -240,13 +269,25 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun sanitizePaste(text: String): String {
+        // Commas: keep the separator inside gcd/lcm/nthroot,
+        // read a decimal comma (3,9) as a dot, drop the rest
+        // (thousands separators). The old blanket removal turned
+        // gcd(12,18) into gcd(1218) and 3,9 into 39.
+        var commaFixed = text
+        commaFixed = Regex("(gcd|lcm|nthroot)\\(([^)]*)\\)").replace(commaFixed) {
+            it.groupValues[1] + "(" + it.groupValues[2].replace(",", "\u0001") + ")"
+        }
+        commaFixed = Regex("(\\d),(\\d)").replace(commaFixed) {
+            it.groupValues[1] + "." + it.groupValues[2]
+        }
         val mapped =
-                text.replace("×", "*")
+                commaFixed.replace("×", "*")
                         .replace("÷", "/")
                         .replace("−", "-")
                         .replace("√", "sqrt(")
                         .replace("π", "pi")
                         .replace(",", "")
+                        .replace("\u0001", ",")
                         .replace(" ", "")
                         .replace("\n", "")
         val knownWords =
@@ -303,7 +344,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     i = j
                 }
-                c in "0123456789.+-*/%()^!" -> {
+                c in "0123456789.+-*/%()^!," -> {
                     sb.append(c)
                     i++
                 }
@@ -350,7 +391,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                                             "floor",
                                             "ceil",
                                             "gcd",
-                                            "lcm"
+                                            "lcm",
+                                            "Rand",
+                                            "RanInt"
                                     )
             val chainsFromAnswer =
                     label in
@@ -370,7 +413,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                                     // chain হবে (যেমন: আনসার 5, তারপর E, 2 -> 500)।
                                     // এটা না থাকলে E চাপলে finalResult আটকে থাকত।
                                     "E",
-                                    "ROOT"
+                                    "ROOT",
+                                    "mod",
+                                    "nPr",
+                                    "nCr"
                             )
             when {
                 startsFresh -> {
@@ -378,7 +424,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     _finalResult.value = null
                 }
                 chainsFromAnswer -> {
-                    setExpression(final)
+                    // Exact Ans, not the rounded display text:
+                    // 1/3 = then x3 must give 1, not 0.99999999.
+                    setExpression("Ans")
                     _finalResult.value = null
                 }
                 label == "⌫" || label == "AC" || label == "C" -> {
@@ -442,7 +490,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 val closes = current.count { it == ')' }
                 val last = if (pos > 0) current[pos - 1] else null
                 val shouldClose =
-                        opens > closes && (last?.isDigit() == true || last == ')' || last == '%')
+                        opens > closes &&
+                                (last?.isDigit() == true ||
+                                        last == ')' ||
+                                        last == '%' ||
+                                        last == '!' ||
+                                        last?.isLetter() == true)
                 insertAtCursor(if (shouldClose) ")" else "(")
             }
             "sin" -> insertAtCursor("sin(")
@@ -570,7 +623,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             "nPr" -> insertAtCursor("P")
             "nCr" -> insertAtCursor("C")
             "Rand" -> {
-                val value = String.format("%.6f", Random.nextDouble()).trimEnd('0').trimEnd('.')
+                val value = String.format(Locale.US, "%.6f", Random.nextDouble()).trimEnd('0').trimEnd('.')
                 insertAtCursor(value)
             }
             "RanInt" -> insertAtCursor(Random.nextInt(0, 1000).toString())
@@ -650,7 +703,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val current = _expression.value
         // E-UPDATE: 'E' যোগ করা হয়েছে, না হলে "2E3" লিখলেও
         // preview "0" দেখাত, কারণ E-কে operator ধরা হতো না।
-        val hasOperator = current.any { it in "+-*/%^()PCE" } || current.contains("mod") || current.contains("Ans")
+        val hasOperator =
+                current.any { it in "+-*/%^()PCE!" } ||
+                        current.contains("mod") ||
+                        current.contains("Ans") ||
+                        current.contains("pi") ||
+                        current == "e"
         _result.value =
                 if (!hasOperator) {
                     "0"
@@ -671,9 +729,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         //   5E7 -> (5*10^7) = 50000000
         // "exp(" (ছোট হাতের eˣ) -এর সাথে এটা মিলবে না।
         expr =
-                Regex("(\\d+(?:\\.\\d+)?)?E(-?\\d+)").replace(expr) { match ->
+                Regex("((?:Ans|pi|e|\\d+(?:\\.\\d*)?|\\.\\d+))?E([+-]?\\d+)").replace(expr) { match ->
                     val coeff = match.groupValues[1].ifEmpty { "1" }
-                    val exp = match.groupValues[2]
+                    val exp = match.groupValues[2].trimStart('+')
                     "($coeff*10^$exp)"
                 }
 
@@ -683,69 +741,50 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         // "% -> /100", which made 10000-10% come out as 9999.90.
         expr = applyPercentRules(expr)
 
-        // Modulo for number literals: 10mod3 -> 1
-        expr =
-                Regex("((?:Ans|[\\d.]+))mod((?:Ans|[\\d.]+))").replace(expr) { match ->
-                    val a = if (match.groupValues[1] == "Ans") ansValue else match.groupValues[1].toDouble()
-                    val b = if (match.groupValues[2] == "Ans") ansValue else match.groupValues[2].toDouble()
-                    if (b == 0.0) {
-                        match.value
-                    } else {
-                        val remainder = a % b
-                        if (remainder % 1.0 == 0.0) {
-                            remainder.toLong().toString()
-                        } else {
-                            remainder.toString()
-                        }
-                    }
-                }
-
-        // Permutations / combinations for integer literals:
-        // 5P2 -> 20, 5C2 -> 10 (n and r in 0..20, r <= n)
-        expr =
-                Regex("(\\d+)P(\\d+)").replace(expr) { match ->
-                    val n = match.groupValues[1].toInt()
-                    val r = match.groupValues[2].toInt()
-                    if (n in 0..20 && r in 0..n) {
-                        (factorialLong(n) / factorialLong(n - r)).toString()
-                    } else {
-                        match.value
-                    }
-                }
-        expr =
-                Regex("(\\d+)C(\\d+)").replace(expr) { match ->
-                    val n = match.groupValues[1].toInt()
-                    val r = match.groupValues[2].toInt()
-                    if (n in 0..20 && r in 0..n) {
-                        (factorialLong(n) / (factorialLong(r) * factorialLong(n - r))).toString()
-                    } else {
-                        match.value
-                    }
-                }
-
-        // Factorial for plain number literals: 5! -> 120 (integers 0..20)
-        expr =
-                Regex("((?:Ans|\\d+(?:\\.\\d+)?))!").replace(expr) { match ->
-                    val operand = match.groupValues[1]
-                    val n = if (operand == "Ans") ansValue else operand.toDouble()
-                    if (n % 1.0 == 0.0 && n in 0.0..20.0) {
-                        var factorial = 1L
-                        for (i in 2..n.toInt()) factorial *= i
-                        factorial.toString()
-                    } else {
-                        match.value
-                    }
-                }
+        // Modulo / nPr / nCr / factorial with a real operand:
+        // a number, Ans, pi, e or a (...) group - (3+2)! = 120,
+        // (10)mod3 = 1, 10mod3mod2 = 1, 21! and 25C5 work.
+        // (The old literal-only regexes Errored on all of those,
+        // and on anything past 20.)
+        val operandPat = "(?:Ans|pi|e|\\d+(?:\\.\\d+)?|\\([^()]*\\))"
+        var guardOps = 0
+        while (guardOps++ < 50) {
+            val beforeOps = expr
+            expr = Regex("($operandPat)mod($operandPat)").replace(expr) { match ->
+                val a = operandValue(match.groupValues[1])
+                val b = operandValue(match.groupValues[2])
+                if (a == null || b == null || b == 0.0) match.value
+                else "(" + plainNumber(a % b) + ")"
+            }
+            expr = Regex("($operandPat)P($operandPat)").replace(expr) { match ->
+                val n = operandValue(match.groupValues[1])
+                val r = operandValue(match.groupValues[2])
+                val v = if (n != null && r != null) permutations(n, r) else null
+                if (v == null) match.value else "(" + plainNumber(v) + ")"
+            }
+            expr = Regex("($operandPat)C($operandPat)").replace(expr) { match ->
+                val n = operandValue(match.groupValues[1])
+                val r = operandValue(match.groupValues[2])
+                val v = if (n != null && r != null) combinations(n, r) else null
+                if (v == null) match.value else "(" + plainNumber(v) + ")"
+            }
+            expr = Regex("($operandPat)!").replace(expr) { match ->
+                val n = operandValue(match.groupValues[1])
+                val v = if (n != null) factorialValue(n) else null
+                if (v == null) match.value else "(" + plainNumber(v) + ")"
+            }
+            if (expr == beforeOps) break
+        }
 
         // Degree mode: convert trig arguments at evaluation time only —
         // the stored/displayed expression is never changed.
         if (_isDegrees.value) {
-            expr = Regex("(?<![a-zA-Z])asin\\(").replace(expr, "((180/pi)*asin(")
-            expr = Regex("(?<![a-zA-Z])acos\\(").replace(expr, "((180/pi)*acos(")
-            expr = Regex("(?<![a-zA-Z])atan\\(").replace(expr, "((180/pi)*atan(")
-            expr = Regex("(?<![a-zA-Z])sin\\(").replace(expr, "sin((pi/180)*")
-            expr = Regex("(?<![a-zA-Z])cos\\(").replace(expr, "cos((pi/180)*")
-            expr = Regex("(?<![a-zA-Z])tan\\(").replace(expr, "tan((pi/180)*")
+            expr = Regex("(?<![a-zA-Z])asin\\(").replace(expr, "asind(")
+            expr = Regex("(?<![a-zA-Z])acos\\(").replace(expr, "acosd(")
+            expr = Regex("(?<![a-zA-Z])atan\\(").replace(expr, "atand(")
+            expr = Regex("(?<![a-zA-Z])sin\\(").replace(expr, "sind(")
+            expr = Regex("(?<![a-zA-Z])cos\\(").replace(expr, "cosd(")
+            expr = Regex("(?<![a-zA-Z])tan\\(").replace(expr, "tand(")
         }
 
         while (expr.isNotEmpty() && expr.last() in "+-*/.(PC") {
@@ -767,6 +806,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                             .function(gcdFunction)
                             .function(lcmFunction)
                             .function(nthRootFunction)
+                            .function(sindFunction)
+                            .function(cosdFunction)
+                            .function(tandFunction)
+                            .function(asindFunction)
+                            .function(acosdFunction)
+                            .function(atandFunction)
                             .build()
             built.setVariable("Ans", ansValue)
             val value = built.evaluate()
@@ -807,19 +852,41 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     while (s >= 0 && (expr[s].isDigit() || expr[s] == '.')) s--
                     bStart = s + 1
                     hasOperand = true
-                } else if (before == ')') {
-                    var depth = 0
-                    var s = pct - 1
-                    while (s >= 0) {
-                        if (expr[s] == ')') depth++
-                        if (expr[s] == '(') {
-                            depth--
-                            if (depth == 0) break
+                } else if (before == ')' || before == '!' || before.isLetter()) {
+                    // Operand ending in a group, a factorial or a
+                    // word (Ans/pi/e). A group may carry a function
+                    // name in front - sqrt(9)% is (sqrt(9)/100),
+                    // not sqrt(9/100).
+                    var end = pct - 1
+                    if (expr[end] == '!') end--
+                    if (end >= 0 && expr[end] == ')') {
+                        var depth = 0
+                        var s = end
+                        while (s >= 0) {
+                            if (expr[s] == ')') depth++
+                            if (expr[s] == '(') {
+                                depth--
+                                if (depth == 0) break
+                            }
+                            s--
                         }
-                        s--
-                    }
-                    if (s >= 0) {
-                        bStart = s
+                        if (s >= 0) {
+                            var nameStart = s
+                            while (nameStart > 0 && expr[nameStart - 1].isLetter()) {
+                                nameStart--
+                            }
+                            bStart = nameStart
+                            hasOperand = true
+                        }
+                    } else if (end >= 0 && expr[end].isLetter()) {
+                        var s = end
+                        while (s >= 0 && expr[s].isLetter()) s--
+                        bStart = s + 1
+                        hasOperand = true
+                    } else if (end >= 0 && (expr[end].isDigit() || expr[end] == '.')) {
+                        var s = end
+                        while (s >= 0 && (expr[s].isDigit() || expr[s] == '.')) s--
+                        bStart = s + 1
                         hasOperand = true
                     }
                 }
@@ -841,13 +908,34 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                             (expr[opIndex - 1].isDigit() ||
                                     expr[opIndex - 1] == '.' ||
                                     expr[opIndex - 1] == ')' ||
-                                    expr[opIndex - 1] == '%')
+                                    expr[opIndex - 1] == '%' ||
+                                    expr[opIndex - 1] == '!' ||
+                                    expr[opIndex - 1].isLetter())
 
             expr =
                     if (isBinaryPlusMinus) {
-                        // % of the whole left side: A op B% -> A op ((A)*B/100)
-                        val left = expr.substring(0, opIndex)
-                        left + op + "((" + left + ")*" + operand + "/100)" + expr.substring(pct + 1)
+                        // % of the left side at the SAME bracket
+                        // level: (100+10%)*2 = 220, not 120 - the
+                        // base is the 100 inside the bracket, not
+                        // everything left of the %.
+                        var levelStart = 0
+                        var depth = 0
+                        var i = opIndex - 1
+                        while (i >= 0) {
+                            if (expr[i] == ')') depth++
+                            if (expr[i] == '(') {
+                                if (depth == 0) {
+                                    levelStart = i + 1
+                                    break
+                                }
+                                depth--
+                            }
+                            i--
+                        }
+                        val base = expr.substring(levelStart, opIndex)
+                        expr.substring(0, levelStart) + base + op +
+                                "((" + base + ")*" + operand + "/100)" +
+                                expr.substring(pct + 1)
                     } else {
                         // Plain hundredth: B% -> (B/100)
                         expr.substring(0, bStart) +
@@ -864,6 +952,49 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         return if (b == 0L) a else gcdLong(b, a % b)
     }
 
+    // Value of a mod/P/C/factorial operand token.
+    private fun operandValue(token: String): Double? = when {
+        token == "Ans" -> ansValue
+        token == "pi" -> Math.PI
+        token == "e" -> Math.E
+        token.startsWith("(") && token.endsWith(")") ->
+            evaluate(token.substring(1, token.length - 1))?.toDoubleOrNull()
+        else -> token.toDoubleOrNull()
+    }
+
+    private fun plainNumber(v: Double): String =
+            if (v % 1.0 == 0.0 && v.isFinite()) {
+                java.math.BigDecimal.valueOf(v).toPlainString()
+            } else {
+                v.toString()
+            }
+
+    private fun factorialValue(n: Double): Double? {
+        if (n % 1.0 != 0.0 || n < 0.0 || n > 170.0) return null
+        var result = 1.0
+        for (i in 2..n.toInt()) result *= i
+        return result
+    }
+
+    private fun permutations(n: Double, r: Double): Double? {
+        if (n % 1.0 != 0.0 || r % 1.0 != 0.0) return null
+        if (n < 0.0 || r < 0.0 || r > n || n > 170.0) return null
+        var result = 1.0
+        for (i in 0 until r.toInt()) result *= (n - i)
+        return result
+    }
+
+    private fun combinations(n: Double, r: Double): Double? {
+        if (n % 1.0 != 0.0 || r % 1.0 != 0.0) return null
+        if (n < 0.0 || r < 0.0 || r > n || n > 170.0) return null
+        val k = minOf(r, n - r).toInt()
+        var result = 1.0
+        for (i in 1..k) {
+            result = result * (n - k + i) / i
+        }
+        return result
+    }
+
     private fun factorialLong(n: Int): Long {
         var factorial = 1L
         for (i in 2..n) factorial *= i
@@ -871,13 +1002,18 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun formatResult(resultValue: Double): String {
+        // Tiny non-zero results in scientific notation instead of
+        // a lying 0 / -0 (1/300000000 = 3.333333e-09).
+        if (resultValue != 0.0 && kotlin.math.abs(resultValue) < 0.000000005) {
+            return String.format(Locale.US, "%.6e", resultValue)
+        }
         return if (resultValue % 1.0 == 0.0) {
             // FIXED: toLong() saturates past ±9.2e18 and prints a
             // wrong number (Long.MIN/MAX) for big results.
             // BigInteger keeps every digit the Double actually has.
             java.math.BigDecimal.valueOf(resultValue).toBigInteger().toString()
         } else {
-            String.format("%.8f", resultValue).trimEnd('0').trimEnd('.')
+            String.format(Locale.US, "%.8f", resultValue).trimEnd('0').trimEnd('.')
         }
     }
 

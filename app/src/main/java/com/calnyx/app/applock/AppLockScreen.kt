@@ -65,7 +65,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -76,6 +75,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -198,7 +200,23 @@ fun AppLockScreen(
     var apps by remember { mutableStateOf<List<LaunchableApp>>(AppListCache.apps ?: emptyList()) }
     var loading by remember { mutableStateOf(AppListCache.apps == null) }
 
-    val accessibilityOn = AppLockManager.isAccessibilityEnabled(context)
+    // Refreshed on every resume: returning from Accessibility
+    // Settings must clear the warning without reopening the
+    // screen (it used to read the state once at composition).
+    var accessibilityOn by remember {
+        mutableStateOf(AppLockManager.isAccessibilityEnabled(context))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                accessibilityOn =
+                    AppLockManager.isAccessibilityEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         // Cached: show instantly, no reload, no spinner.
@@ -213,10 +231,26 @@ fun AppLockScreen(
                 val infos = try {
                     pm.queryIntentActivities(mainIntent, 0)
                 } catch (_: Exception) { emptyList() }
+                // The home launcher and Settings can never be
+                // locked: locking them loops the owner out of
+                // the phone itself.
+                val homePkg = try {
+                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_HOME)
+                    }
+                    pm.resolveActivity(homeIntent, 0)
+                        ?.activityInfo?.packageName
+                } catch (_: Exception) {
+                    null
+                }
                 infos.mapNotNull { info ->
                     try {
                         val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
                         if (pkg == context.packageName) return@mapNotNull null
+                        if (pkg == homePkg) return@mapNotNull null
+                        if (AppLockManager.isSettingsPackage(pkg)) {
+                            return@mapNotNull null
+                        }
                         val label = try {
                             info.loadLabel(pm)?.toString() ?: pkg
                         } catch (_: Exception) { pkg }
@@ -241,8 +275,13 @@ fun AppLockScreen(
     }
 
     val filtered = remember(apps, search) {
-        if (search.isBlank()) apps
-        else apps.filter { it.label.contains(search, ignoreCase = true) }
+        // Settings never appears, even from a list cached
+        // before this rule existed.
+        val lockable = apps.filter {
+            !AppLockManager.isSettingsPackage(it.packageName)
+        }
+        if (search.isBlank()) lockable
+        else lockable.filter { it.label.contains(search, ignoreCase = true) }
     }
 
     Surface(
@@ -275,51 +314,22 @@ fun AppLockScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                // Master switch lives in the header now (2026-12-21):
+                // the big App Lock card below it was removed.
+                Switch(
+                    checked = isEnabled,
+                    onCheckedChange = {
+                        isEnabled = it
+                        AppLockManager.setEnabled(context, it)
+                    },
+                    colors = switchColors
+                )
             }
 
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = windowW * 0.044f),
                 verticalArrangement = Arrangement.spacedBy(windowH * 0.019f)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .shadow(minDim * 0.028f, RoundedCornerShape(minDim * 0.067f))
-                        .clip(RoundedCornerShape(minDim * 0.067f))
-                        .background(cardBg)
-                        .border(1.dp, cardBorderColor, RoundedCornerShape(minDim * 0.067f))
-                        .padding(minDim * 0.044f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier.size(minDim * 0.144f)
-                            .clip(RoundedCornerShape(minDim * 0.039f))
-                            .background(thumbBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = onPageColor,
-                            modifier = Modifier.size(minDim * 0.067f)
-                        )
-                    }
-                    Spacer(Modifier.width(windowW * 0.039f))
-                    Text(
-                        "App Lock",
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = isEnabled,
-                        onCheckedChange = {
-                            isEnabled = it
-                            AppLockManager.setEnabled(context, it)
-                        },
-                        colors = switchColors
-                    )
-                }
-
                 if (isEnabled && !accessibilityOn) {
                     // FIXED2: Android 13+ Restricted Settings.
                     // If the app was installed from an APK (not Play Store),

@@ -49,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -139,6 +140,7 @@ fun BlackHoleSetupScreen(
                 onValueChange = { oldSecret = it.filter { c -> c.isDigit() } },
                 label = { Text("Old secret") },
                 singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = RoundedCornerShape(16.dp),
                 colors = fieldColors,
@@ -152,6 +154,7 @@ fun BlackHoleSetupScreen(
             onValueChange = { newSecret = it.filter { c -> c.isDigit() } },
             label = { Text("New secret") },
             singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             shape = RoundedCornerShape(16.dp),
             colors = fieldColors,
@@ -163,6 +166,7 @@ fun BlackHoleSetupScreen(
             onValueChange = { confirmSecret = it.filter { c -> c.isDigit() } },
             label = { Text("Confirm secret") },
             singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             shape = RoundedCornerShape(16.dp),
             colors = fieldColors,
@@ -174,8 +178,8 @@ fun BlackHoleSetupScreen(
             onClick = {
                 val fresh = newSecret.trim()
                 when {
-                    fresh.isBlank() -> {
-                        Toast.makeText(context, "Secret cannot be empty", Toast.LENGTH_SHORT).show()
+                    fresh.length < 4 -> {
+                        Toast.makeText(context, "Secret must be at least 4 digits", Toast.LENGTH_SHORT).show()
                     }
                     fresh != confirmSecret.trim() -> {
                         Toast.makeText(context, "Secrets do not match", Toast.LENGTH_SHORT).show()

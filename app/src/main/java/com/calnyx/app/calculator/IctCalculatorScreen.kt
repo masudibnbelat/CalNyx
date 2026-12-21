@@ -306,7 +306,7 @@ private fun renderFraction(value: IctFraction, radix: Int): IctRender {
 private sealed interface IctEval {
     object None : IctEval
     object DivZero : IctEval
-    data class Value(val raw: String, val exact: Boolean) : IctEval
+    data class Value(val raw: String, val exact: Boolean, val fraction: IctFraction) : IctEval
 }
 
 // Live evaluation. Anything incomplete (trailing operator, open
@@ -325,8 +325,9 @@ private fun evaluateExpression(expression: String, radix: Int): IctEval {
     }
     if (balance != 0) return IctEval.None
     return try {
-        val rendered = renderFraction(IctParser(expression, radix).parse(), radix)
-        IctEval.Value(rendered.text, rendered.exact)
+        val fraction = IctParser(expression, radix).parse()
+        val rendered = renderFraction(fraction, radix)
+        IctEval.Value(rendered.text, rendered.exact, fraction)
     } catch (e: ArithmeticException) {
         IctEval.DivZero
     } catch (e: Exception) {
@@ -475,13 +476,19 @@ fun IctCalculatorScreen(
 
     fun switchBase(newBase: IctBase) {
         if (newBase == base) return
-        // An expression holding digits that don't exist in the new
-        // base can never be calculated there — it is cleared rather
-        // than carried into an impossible state.
-        val hasIllegalDigit = expression.any { c ->
-            (c.isLetterOrDigit()) && !ictDigitEnabled(c, newBase)
+        // Convert the current value into the new base instead of
+        // reinterpreting the same digits (BIN 1010+1 -> DEC is
+        // 11, not 1011). An incomplete expression with digits
+        // that don't exist in the new base is cleared.
+        val e = eval
+        if (e is IctEval.Value) {
+            expression = renderFraction(e.fraction, newBase.radix).text
+        } else {
+            val hasIllegalDigit = expression.any { c ->
+                (c.isLetterOrDigit()) && !ictDigitEnabled(c, newBase)
+            }
+            if (hasIllegalDigit) expression = ""
         }
-        if (hasIllegalDigit) expression = ""
         base = newBase
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
@@ -495,7 +502,15 @@ fun IctCalculatorScreen(
             "⌫" -> if (expression.isNotEmpty()) expression = expression.dropLast(1)
             "=" -> {
                 val e = eval
-                if (e is IctEval.Value) expression = e.raw
+                if (e is IctEval.Value) {
+                    // Exact result becomes the new expression. An
+                    // approximate one (≈, cut at 20 digits) must
+                    // NOT: 1/3 = then x3 would give
+                    // 0.99999999999999999999 instead of 1. Keep
+                    // the exact expression, bracketed, so the
+                    // next operator continues from the true value.
+                    expression = if (e.exact) e.raw else "($expression)"
+                }
             }
 
             "()" -> {

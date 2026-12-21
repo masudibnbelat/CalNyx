@@ -13,15 +13,19 @@ import kotlinx.coroutines.launch
 
 class HistoryViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository: CalNyxRepository
-
-    init {
+    // Lazy: creating this ViewModel (the Normal calculator does,
+    // for its history page) must not touch the database. The
+    // repository and the flow are only built when the history
+    // page is actually opened / cleared.
+    private val repository: CalNyxRepository by lazy {
         val db = (application as CalNyxApp).database
-        repository = CalNyxRepository(db.worksheetDao(), db.historyDao())
+        CalNyxRepository(db.worksheetDao(), db.historyDao())
     }
 
-    val history: StateFlow<List<HistoryEntity>> = repository.getAllHistory()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val history: StateFlow<List<HistoryEntity>> by lazy {
+        repository.getAllHistory()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
 
     fun clearAll() {
         viewModelScope.launch {
