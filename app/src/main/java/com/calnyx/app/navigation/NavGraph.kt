@@ -904,10 +904,27 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                     navController = navController,
                     startDestination = start,
                     modifier = Modifier.fillMaxSize(),
-                    enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None },
-                    popEnterTransition = { EnterTransition.None },
-                    popExitTransition = { ExitTransition.None }
+                    // SCREEN ANIMATION (2026-12-21): screens used
+                    // to swap instantly (Enter/Exit None), which
+                    // felt abrupt. Now a short fade + small
+                    // horizontal slide, mirrored on back. Kept
+                    // under 250ms so navigation still feels fast.
+                    enterTransition = {
+                        fadeIn(tween(220)) +
+                            slideInHorizontally(tween(220)) { it / 14 }
+                    },
+                    exitTransition = {
+                        fadeOut(tween(160)) +
+                            slideOutHorizontally(tween(160)) { -it / 20 }
+                    },
+                    popEnterTransition = {
+                        fadeIn(tween(220)) +
+                            slideInHorizontally(tween(220)) { -it / 14 }
+                    },
+                    popExitTransition = {
+                        fadeOut(tween(160)) +
+                            slideOutHorizontally(tween(160)) { it / 20 }
+                    }
             ) {
                 composable(Screen.Normal.route) {
                     NormalCalculatorScreen(

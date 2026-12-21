@@ -47,10 +47,14 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -68,7 +72,14 @@ class FloatingBallService : Service() {
         const val ACTION_UPDATE = "com.calnyx.app.moan.UPDATE_BALL"
         private const val NOTIF_ID = 1001
         private const val CHANNEL_ID = "moan_ball"
-        private const val SNAP_ANIM_MS = 260L
+        // Snap glide duration is scaled by distance between
+        // these bounds, so a short hop is quick and a full
+        // cross-screen glide does not feel rushed.
+        private const val SNAP_ANIM_MIN_MS = 220L
+        private const val SNAP_ANIM_MAX_MS = 450L
+        // Fling speed (px/s) past which the release direction,
+        // not the ball's position, picks the docked edge.
+        private const val FLING_VELOCITY_PX_S = 800f
 
         fun canDrawOverlays(context: Context): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -259,9 +270,13 @@ class FloatingBallService : Service() {
             onDone?.invoke()
             return
         }
+        val distance = kotlin.math.abs(targetX - fromX)
         val animator = ValueAnimator.ofInt(fromX, targetX).apply {
-            duration = SNAP_ANIM_MS
-            interpolator = DecelerateInterpolator()
+            duration = (180L + distance / 4L)
+                .coerceIn(SNAP_ANIM_MIN_MS, SNAP_ANIM_MAX_MS)
+            // Fast-out, slow-in: starts moving at once, then
+            // settles into the edge instead of stopping dead.
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
             addUpdateListener {
                 try {
                     p.x = it.animatedValue as Int
@@ -288,10 +303,19 @@ class FloatingBallService : Service() {
     // Settle after a drag release: pushed past the edge -> tuck;
     // otherwise snap to the nearer edge, fully visible. Persists
     // the docked edge + tucked flag once the glide finishes.
-    private fun settleAfterDrag(sizePx: Int) {
+    private fun settleAfterDrag(sizePx: Int, velocityX: Float = 0f) {
         val p = params ?: return
         val screenW = resources.displayMetrics.widthPixels
-        val leftSide = isLeftSide(p.x, sizePx)
+        // A clear fling picks the edge by direction, so throwing
+        // the ball left docks it left even if it was released
+        // just right of centre (and the other way round).
+        val leftSide = when {
+            p.x < 0 -> true
+            p.x > screenW - sizePx -> false
+            velocityX < -FLING_VELOCITY_PX_S -> true
+            velocityX > FLING_VELOCITY_PX_S -> false
+            else -> isLeftSide(p.x, sizePx)
+        }
         val docked = dockedX(leftSide, sizePx)
         if (p.x < 0 || p.x > screenW - sizePx) {
             val target = tuckedX(leftSide, sizePx)
@@ -486,33 +510,82 @@ class FloatingBallService : Service() {
         }
         params = p
         applyPrefsToBall(view, p)
+        // TOUCH FIX (2026-12-21): a tap used to count as a drag
+        // after only 8 raw px of finger movement (~3dp), so a
+        // normal tap almost always registered as a drag and the
+        // panel never opened. Now the drag threshold is the
+        // system touch slop (x1.5), the ball does not move at
+        // all until the drag really starts, and the anchor is
+        // reset at that moment so the ball does not jump.
+        // Press / drag / release also scale the ball a little,
+        // so a touch always gives visible feedback.
+        val touchSlop = (ViewConfiguration.get(this).scaledTouchSlop * 3 / 2)
+            .coerceAtLeast(dpToPx(10))
         var downX = 0f
         var downY = 0f
         var startX = 0
         var startY = 0
-        var moved = false
+        var dragging = false
+        var velocityTracker: VelocityTracker? = null
+
+        fun pressScale(scale: Float, durationMs: Long, overshoot: Boolean = false) {
+            view.animate().cancel()
+            view.animate()
+                .scaleX(scale)
+                .scaleY(scale)
+                .setDuration(durationMs)
+                .setInterpolator(
+                    if (overshoot) OvershootInterpolator(2.2f)
+                    else PathInterpolator(0.2f, 0f, 0f, 1f)
+                )
+                .start()
+        }
+
         view.setOnTouchListener { _, event ->
-            when (event.action) {
+            // Read the CURRENT size every event: the size slider
+            // can resize the ball while this listener lives, and
+            // the captured sizePx would clamp / snap wrongly.
+            val sizeNow = p.width
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     cancelSnapAnimation()
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain()
+                    velocityTracker?.addMovement(event)
                     downX = event.rawX
                     downY = event.rawY
                     startX = p.x
                     startY = p.y
-                    moved = false
+                    dragging = false
+                    pressScale(0.90f, 90L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - downX).toInt()
-                    val dy = (event.rawY - downY).toInt()
-                    if (kotlin.math.abs(dx) > 8 || kotlin.math.abs(dy) > 8) {
-                        moved = true
+                    velocityTracker?.addMovement(event)
+                    if (!dragging) {
+                        val movedPx = kotlin.math.hypot(
+                            event.rawX - downX,
+                            event.rawY - downY
+                        )
+                        if (movedPx <= touchSlop) {
+                            // Still a possible tap: do not move
+                            // the ball under the finger at all.
+                            return@setOnTouchListener true
+                        }
+                        dragging = true
                         // Dragging a tucked ball inward undocks it.
                         isTucked = false
+                        // Re-anchor here so the ball follows from
+                        // where it is, with no jump by the slop.
+                        downX = event.rawX
+                        downY = event.rawY
+                        startX = p.x
+                        startY = p.y
+                        pressScale(1.06f, 140L)
                     }
-                    p.x = startX + dx
-                    p.y = startY + dy
-                    clampDragPosition(p, sizePx)
+                    p.x = startX + kotlin.math.round(event.rawX - downX).toInt()
+                    p.y = startY + kotlin.math.round(event.rawY - downY).toInt()
+                    clampDragPosition(p, sizeNow)
                     try {
                         wm.updateViewLayout(view, p)
                     } catch (_: Exception) {
@@ -520,13 +593,25 @@ class FloatingBallService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                    velocityTracker?.addMovement(event)
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val velocityX = velocityTracker?.xVelocity ?: 0f
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    pressScale(1f, 220L, overshoot = true)
+                    if (!dragging) {
+                        try {
+                            view.performHapticFeedback(
+                                HapticFeedbackConstants.VIRTUAL_KEY
+                            )
+                        } catch (_: Exception) {
+                        }
                         if (isTucked) {
                             // TUCK: a tap on the tucked ball only
                             // slides it back out to the edge - it
                             // must NOT open the panel / toolbar.
-                            val leftSide = isLeftSide(p.x, sizePx)
-                            val docked = dockedX(leftSide, sizePx)
+                            val leftSide = isLeftSide(p.x, sizeNow)
+                            val docked = dockedX(leftSide, sizeNow)
                             animateBallTo(docked, false) {
                                 MoanControlPrefs.setBallPosition(this, docked, p.y)
                                 MoanControlPrefs.setBallTucked(this, false)
@@ -566,13 +651,26 @@ class FloatingBallService : Service() {
                             }
                         }
                     } else {
-                        // Drag released: snap to the nearer edge,
-                        // or tuck if pushed past the edge.
-                        settleAfterDrag(sizePx)
+                        // Drag released: snap to the nearer edge
+                        // (or the flung-to edge), or tuck if
+                        // pushed past the edge.
+                        settleAfterDrag(sizeNow, velocityX)
                     }
+                    dragging = false
                     true
                 }
-                else -> false
+                MotionEvent.ACTION_CANCEL -> {
+                    // The system took the gesture away (call,
+                    // gesture navigation, second finger): never
+                    // leave the ball mid-drag or half-scaled.
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    pressScale(1f, 180L)
+                    if (dragging) settleAfterDrag(sizeNow)
+                    dragging = false
+                    true
+                }
+                else -> true
             }
         }
         ballView = view

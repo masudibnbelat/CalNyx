@@ -105,13 +105,22 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -144,13 +153,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -197,6 +209,23 @@ class BallPanelActivity : ComponentActivity() {
         }
     }
     private var accessibilityOn by mutableStateOf(false)
+    // PANEL ANIMATION FIX (2026-12-21): the panel used to pass
+    // visible = true from the first frame, so the enter
+    // animation never ran and the panel just popped in; closing
+    // was an instant finish() too. Now it starts hidden, fades /
+    // scales in on launch, and closePanel() plays the exit
+    // animation before finishing.
+    private var panelVisible by mutableStateOf(false)
+    private var panelClosing = false
+
+    private fun closePanel() {
+        if (panelClosing || isFinishing) return
+        panelClosing = true
+        panelVisible = false
+        mainHandler.postDelayed({
+            if (!isFinishing) finish()
+        }, 190)
+    }
     // ROTATE 3-STATE: the current rotate mode, one
     // of "up" | "down" | "normal" (Auto was removed). Read from the saved
     // mode on open, so the icon shows the real state even if
@@ -254,6 +283,14 @@ class BallPanelActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    closePanel()
+                }
+            }
+        )
         // Show on the lock screen too, like the ball.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -292,20 +329,35 @@ class BallPanelActivity : ComponentActivity() {
                 val cardBg = colorScheme.background
                 val onCard = colorScheme.onBackground
                 val thumbBg = colorScheme.surfaceContainer
-                // Minimal animation: one quick fade + tiny scale-in.
+                // Fade + scale in on open, fade + scale out on
+                // close. panelVisible starts false and flips in
+                // LaunchedEffect, which is what makes the enter
+                // animation actually run.
+                LaunchedEffect(Unit) { panelVisible = true }
                 AnimatedVisibility(
-                    visible = true,
-                    enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(150)) +
-                        scaleIn(
-                            initialScale = 0.97f,
-                            animationSpec = androidx.compose.animation.core.tween(150)
+                    visible = panelVisible,
+                    enter = fadeIn(
+                        animationSpec = androidx.compose.animation.core.tween(
+                            220, easing = FastOutSlowInEasing
                         )
+                    ) + scaleIn(
+                        initialScale = 0.92f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            220, easing = FastOutSlowInEasing
+                        )
+                    ),
+                    exit = fadeOut(
+                        animationSpec = androidx.compose.animation.core.tween(180)
+                    ) + scaleOut(
+                        targetScale = 0.95f,
+                        animationSpec = androidx.compose.animation.core.tween(180)
+                    )
                 ) {
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.5f))
-                            .clickable { finish() },
+                            .clickable { closePanel() },
                         contentAlignment = Alignment.Center
                     ) {
                         val minDim = minOf(maxWidth, maxHeight)
@@ -823,10 +875,29 @@ private fun ActionButton(
     // Sizes are % of the window (56dp circle / 36dp icon / 4dp
     // padding on the user's phone), like the toolbar. The badge
     // is % too, so it stays small on any screen.
+    // Press feedback: the circle springs down a little while
+    // the finger is on it, so every tap is felt and seen.
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "panelButtonPress"
+    )
     Box(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(CircleShape)
-            .clickable { onClick() }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { onClick() }
             .padding(minDim * 0.010f),
         contentAlignment = Alignment.Center
     ) {
