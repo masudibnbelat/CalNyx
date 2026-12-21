@@ -33,14 +33,14 @@ VS Code theke click kore chalate chaile:
 ## Ekbar setup (prothom bar)
 
 - **JDK 17** ba tar upore
-- **Android SDK** (platform 35) — `ANDROID_HOME` set thakle, ba
+- **Android SDK** (platform 37.2) — `ANDROID_HOME` set thakle, ba
   `~/Android/Sdk`-te thakle script nijei khuje nibe
 - **GitHub CLI** — install kore ekbar login:
   ```bash
   gh auth login
   ```
 
-Gradle install na thakleo cholbe: script Gradle 8.9 ekbar download
+Gradle install na thakleo cholbe: script Gradle 9.9.4 ekbar download
 kore `gradlew` wrapper baniye commit kore dibe, porer bar theke
 wrapper diyei build hobe.
 

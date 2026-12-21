@@ -58,8 +58,8 @@ echo.
 
 rem ---------- Android SDK ----------
 set "SDK=%LOCALAPPDATA%\Android\Sdk"
-if exist "%SDK%\platforms\android-35\android.jar" (
-  echo [3/4] Android SDK platform 35 already installed.
+if exist "%SDK%\platforms\android-37.2\android.jar" (
+  echo [3/4] Android SDK platform 37.2 already installed.
 ) else (
   echo [3/4] Android SDK not found. Downloading command-line tools...
   set "ZIP=%TEMP%\commandlinetools-win.zip"
@@ -73,11 +73,11 @@ if exist "%SDK%\platforms\android-35\android.jar" (
   mkdir "%SDK%\cmdline-tools" 2>nul
   powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive '%TEMP%\commandlinetools-win.zip' -DestinationPath '%SDK%\cmdline-tools' -Force"
   ren "%SDK%\cmdline-tools\cmdline-tools" latest
-  echo Installing SDK platform 35 + build-tools. This can take a few minutes...
+  echo Installing SDK platform 37.2 + build-tools. This can take a few minutes...
   set "SDKMANAGER=%SDK%\cmdline-tools\latest\bin\sdkmanager.bat"
   (for /L %%i in (1,1,30) do @echo y) | call "!SDKMANAGER!" --sdk_root="%SDK%" --licenses >nul
-  call "!SDKMANAGER!" --sdk_root="%SDK%" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-  if not exist "%SDK%\platforms\android-35\android.jar" (
+  call "!SDKMANAGER!" --sdk_root="%SDK%" "platform-tools" "platforms;android-37.2" "build-tools;35.0.0"
+  if not exist "%SDK%\platforms\android-37.2\android.jar" (
     echo ERROR: SDK install did not finish. Run this file again.
     pause
     exit /b 1

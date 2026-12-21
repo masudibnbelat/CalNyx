@@ -69,14 +69,14 @@ safe zone, with matching legacy and round icons for every density.
 
 ## Build
 
-Requirements: JDK 17 and Android SDK 37 (AGP 9.5.3, Gradle 9.9.4, Kotlin 2.5.0).
+Requirements: JDK 17 and Android SDK 37.2 (AGP 9.5.3, Gradle 9.9.4, Kotlin 2.5.0).
 
 ```bash
 ./gradlew assembleDebug
 ```
 
 The debug APK lands in `app/build/outputs/apk/debug/`.
-`minSdk` is 26 (Android 8), `targetSdk` is 35, `compileSdk` is 37. Library versions are pinned explicitly in `app/build.gradle.kts` (no Compose BOM).
+`minSdk` is 26 (Android 8), `targetSdk` is 35, `compileSdk` is 37.2 (Compose UI 1.13.1 needs 37.1+). Library versions are pinned explicitly in `app/build.gradle.kts` (no Compose BOM).
 
 Version name comes from the latest git tag (`vX.Y.Z`) and version code
 from the commit count, so a release is: commit → tag → build → push.

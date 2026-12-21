@@ -33,7 +33,7 @@
 #     local.properties with sdk.dir)
 #   - GitHub CLI:  gh auth login
 # Gradle itself is NOT required: if ./gradlew and gradle are both
-# missing, Gradle 8.9 is downloaded once and the wrapper files
+# missing, Gradle 9.9.4 is downloaded once and the wrapper files
 # are generated and committed, so later builds just work.
 
 set -euo pipefail
@@ -180,7 +180,7 @@ fi
 [ -n "$SDK_DIR" ] || die "Android SDK not found.
 Windows: double-click setup-windows.bat in this folder (installs
 JDK 17, GitHub CLI and the SDK), then re-run ./release.sh
-Otherwise install it (Android Studio > SDK Manager, platform 35),
+Otherwise install it (Android Studio > SDK Manager, platform 37.2),
 then either set ANDROID_HOME or create local.properties with:
 sdk.dir=/path/to/Android/Sdk"
 # Gradle (Java) on Windows cannot parse a sdk.dir with single
@@ -213,18 +213,18 @@ done
 if [ -z "$SDKMANAGER" ] && command -v sdkmanager >/dev/null 2>&1; then
     SDKMANAGER="$(command -v sdkmanager)"
 fi
-if [ ! -d "$SDK_DIR/build-tools/35.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-35" ] || [ ! -f "$SDK_DIR/licenses/android-sdk-license" ]; then
+if [ ! -d "$SDK_DIR/build-tools/35.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-37.2" ] || [ ! -f "$SDK_DIR/licenses/android-sdk-license" ]; then
     if [ -n "$SDKMANAGER" ]; then
-        say "Accepting Android SDK licences + installing platform 35 / build-tools 35 (one time)..."
+        say "Accepting Android SDK licences + installing platform 37.2 / build-tools 35 (one time)..."
         if [[ "$SDKMANAGER" == *.bat ]] && command -v cygpath >/dev/null 2>&1; then
             WIN_SDKMANAGER="$(cygpath -w "$SDKMANAGER")"
             WIN_SDK="$(cygpath -w "$SDK_DIR")"
             yes | cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" --licenses" >/dev/null 2>&1 || true
-            cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" \"platform-tools\" \"platforms;android-35\" \"build-tools;35.0.0\"" \
+            cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" \"platform-tools\" \"platforms;android-37.2\" \"build-tools;35.0.0\"" \
                 || warn "SDK package install reported a problem - the build below will show if it matters."
         else
             yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" \
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-37.2" "build-tools;35.0.0" \
                 || warn "SDK package install reported a problem - the build below will show if it matters."
         fi
     else
@@ -239,9 +239,9 @@ if [ -x ./gradlew ]; then
 elif command -v gradle >/dev/null 2>&1; then
     GRADLE_CMD="gradle"
 else
-    # No wrapper and no Gradle: download Gradle 8.9 once (the
+    # No wrapper and no Gradle: download Gradle 9.9.4 once (the
     # version in gradle/wrapper/gradle-wrapper.properties).
-    GRADLE_VERSION="8.9"
+    GRADLE_VERSION="9.9.4"
     CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/calnyx-gradle"
     GRADLE_HOME="$CACHE_DIR/gradle-$GRADLE_VERSION"
     if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
@@ -280,7 +280,7 @@ fi
 # self-building (gradlew + wrapper jar get committed below).
 if [ ! -x ./gradlew ]; then
     say "Generating Gradle wrapper files (gradlew)..."
-    "$GRADLE_CMD" wrapper --gradle-version 8.9 >/dev/null
+    "$GRADLE_CMD" wrapper --gradle-version 9.9.4 >/dev/null
     chmod +x ./gradlew
     GRADLE_CMD="./gradlew"
     HAS_CHANGES=1

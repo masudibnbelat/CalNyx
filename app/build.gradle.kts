@@ -38,10 +38,15 @@ val appVersionCode: Int = gitText("rev-list", "--count", "HEAD").toIntOrNull() ?
 
 android {
     namespace = "com.calnyx.app"
-    // Latest libraries require compileSdk 37 (checked from
-    // their AAR metadata, 2026-12-21). targetSdk stays 35 so
-    // runtime behaviour does not change with this update.
-    compileSdk = 37
+    // Compose UI 1.13.1 requires compileSdk 37.1 or later
+    // (AAR metadata check failed on 37.0, 2026-12-21), so
+    // compile against 37.2, the latest stable minor platform.
+    // targetSdk stays 35 so runtime behaviour does not change.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.calnyx.app"
@@ -49,10 +54,6 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
-
-        // English only (2026-12-21): drop the hundreds of
-        // library translations from the APK.
-        resConfigs("en")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -86,6 +87,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    androidResources {
+        // English only (2026-12-21): drop the hundreds of
+        // library translations from the APK. Replaces the
+        // deprecated resConfigs("en") (removed in AGP 10).
+        localeFilters += listOf("en")
     }
 
     packaging {
