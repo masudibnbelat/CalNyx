@@ -3,6 +3,20 @@ plugins {
     // No org.jetbrains.kotlin.android: AGP 9 has built-in Kotlin.
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("androidx.baselineprofile")
+}
+
+// Baseline Profile (2026-12-22): generated on a connected
+// phone with ./gradlew :app:generateBaselineProfile and saved
+// into src/main/generated/baselineProfiles. Automatic
+// generation during assembleRelease stays OFF, so release.sh
+// never needs a phone; the hand-written
+// src/main/baseline-prof.txt ships until a generated profile
+// exists, then both merge.
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = true
 }
 
 // Automatic versioning (same scheme as Tk Koi Gelo): versionName is
@@ -109,6 +123,7 @@ dependencies {
     // Google Maven / Maven Central on 2026-12-21.
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    baselineProfile(project(":baselineprofile"))
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.activity:activity-compose:1.13.1")
 

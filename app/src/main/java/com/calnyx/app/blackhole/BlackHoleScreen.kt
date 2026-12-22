@@ -69,9 +69,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -166,9 +175,14 @@ fun BlackHoleScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // FLAG_SECURE while the vault is open: no screenshots and
-    // no Recents thumbnail of the file grid (2026-12-21 audit).
-    DisposableEffect(context) {
+    // Screen protection: FLAG_SECURE while the vault is open -
+    // no screenshots, no Recents thumbnail (2026-12-21 audit).
+    // Optional from settings, on by default (2026-12-22): the
+    // switch applies immediately, off clears the flag.
+    var screenProtect by remember {
+        mutableStateOf(BlackHolePrefs.isScreenProtectEnabled(context))
+    }
+    DisposableEffect(context, screenProtect) {
         var ctx: android.content.Context? = context
         var activity: Activity? = null
         while (ctx != null) {
@@ -178,7 +192,11 @@ fun BlackHoleScreen(
             }
             ctx = (ctx as? ContextWrapper)?.baseContext
         }
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (screenProtect) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         onDispose {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
@@ -192,6 +210,28 @@ fun BlackHoleScreen(
     val cardBorderColor = colorScheme.outline
     val onPageColor = colorScheme.onBackground
     val thumbBg = colorScheme.surfaceVariant
+    // Modern filled input: no outline, container colour steps
+    // away from the dialog background and changes again on
+    // focus - all theme variables, so it follows light/dark.
+    val inputColors = TextFieldDefaults.colors(
+        focusedContainerColor = colorScheme.surfaceContainerHighest,
+        unfocusedContainerColor = thumbBg.copy(alpha = 0.65f),
+        focusedIndicatorColor = Color.Transparent,
+        unfocusedIndicatorColor = Color.Transparent,
+        focusedTextColor = onPageColor,
+        unfocusedTextColor = onPageColor,
+        cursorColor = onPageColor,
+        focusedPlaceholderColor = onPageColor.copy(alpha = 0.38f),
+        unfocusedPlaceholderColor = onPageColor.copy(alpha = 0.38f),
+        focusedLeadingIconColor = onPageColor.copy(alpha = 0.55f),
+        unfocusedLeadingIconColor = onPageColor.copy(alpha = 0.35f)
+    )
+    val switchColors = SwitchDefaults.colors(
+        checkedTrackColor = onPageColor,
+        checkedThumbColor = pageBg,
+        uncheckedTrackColor = cardBorderColor.copy(alpha = 0.55f),
+        uncheckedThumbColor = onPageColor.copy(alpha = 0.7f)
+    )
 
     var selectedCategory by remember { mutableStateOf<BlackHoleCategory?>(null) }
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -265,12 +305,21 @@ fun BlackHoleScreen(
     var folderCounts by remember {
         mutableStateOf<Map<BlackHoleCategory, Int>>(emptyMap())
     }
+    var firstPhoto by remember { mutableStateOf<File?>(null) }
     LaunchedEffect(refreshKey) {
-        folderCounts = withContext(Dispatchers.IO) {
-            BlackHoleCategory.entries.associateWith {
-                BlackHoleManager.listFiles(context, it).size
+        // One IO scan for counts + the Photos card cover.
+        // Before, the cover called listFiles() inside
+        // composition - a directory scan + sort on the main
+        // thread on every recomposition (2026-12-22).
+        val (counts, cover) = withContext(Dispatchers.IO) {
+            val lists = BlackHoleCategory.entries.associateWith {
+                BlackHoleManager.listFiles(context, it)
             }
+            lists.mapValues { it.value.size } to
+                lists[BlackHoleCategory.PHOTOS]?.firstOrNull()
         }
+        folderCounts = counts
+        firstPhoto = cover
     }
 
     LaunchedEffect(selectedCategory, refreshKey) {
@@ -443,15 +492,13 @@ fun BlackHoleScreen(
         // Icons - % of minDim
         val iconBar = minDim * 0.067f
         val iconSm = minDim * 0.05f
-        val iconMd = minDim * 0.061f
-        val iconLg = minDim * 0.083f
+        // Card icons: bigger, borderless, low opacity (2026-12-22)
+        val folderIconBig = minDim * 0.17f
+        val cardIconBig = minDim * 0.105f
+        val emptyIconBig = minDim * 0.18f
         // Card sizes - % of minDim / window
         val folderThumbH = minDim * 0.233f
-        val folderIconCircle = minDim * 0.144f
-        val appLockCircle = minDim * 0.133f
-        val emptyCircle = minDim * 0.20f
         val listThumb = minDim * 0.144f
-        val settingsCircle = minDim * 0.10f
         val addBtnH = windowH * 0.074f
         val sheetPhotoH = windowH * 0.237f
         val folderTextPadW = minDim * 0.039f
@@ -469,7 +516,23 @@ fun BlackHoleScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
             ) {
-                if (category == null) {
+                AnimatedContent(
+                    targetState = category,
+                    modifier = Modifier.weight(1f),
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(240)) +
+                            slideInHorizontally(animationSpec = tween(240)) { fullWidth ->
+                                if (targetState == null) -fullWidth / 12 else fullWidth / 12
+                            }) togetherWith
+                            (fadeOut(animationSpec = tween(180)) +
+                                slideOutHorizontally(animationSpec = tween(180)) { fullWidth ->
+                                    if (targetState == null) fullWidth / 16 else -fullWidth / 16
+                                })
+                    },
+                    label = "blackHoleCategory"
+                ) { animatedCategory ->
+                Column(modifier = Modifier.fillMaxSize()) {
+                if (animatedCategory == null) {
                     // ══════════════════════════════════════
                     //  OVERVIEW (summary card REMOVED - the screen
                     //  starts with Folders now)
@@ -529,8 +592,8 @@ fun BlackHoleScreen(
                                 rowItems.forEach { cat ->
                                     val count = folderCounts[cat] ?: 0
                                     val categoryIcon = categoryInfo[cat]!!
-                                    val firstPhoto = if (cat == BlackHoleCategory.PHOTOS)
-                                        BlackHoleManager.listFiles(context, cat).firstOrNull() else null
+                                    val coverPhoto = if (cat == BlackHoleCategory.PHOTOS)
+                                        firstPhoto else null
 
                                     Column(
                                         modifier = Modifier
@@ -538,7 +601,6 @@ fun BlackHoleScreen(
                                             .shadow(shadowElev, RoundedCornerShape(cardCorner))
                                             .clip(RoundedCornerShape(cardCorner))
                                             .background(cardBg)
-                                            .border(1.dp, cardBorderColor, RoundedCornerShape(cardCorner))
                                             .clickable { selectedCategory = cat }
                                     ) {
                                         Box(
@@ -549,27 +611,18 @@ fun BlackHoleScreen(
                                                 .background(thumbBg),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            if (firstPhoto != null) {
+                                            if (coverPhoto != null) {
                                                 BlackHolePhotoThumbnail(
-                                                    file = firstPhoto,
+                                                    file = coverPhoto,
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(folderIconCircle)
-                                                        .clip(CircleShape)
-                                                        .background(cardBg)
-                                                        .border(1.dp, cardBorderColor, CircleShape),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        categoryIcon,
-                                                        contentDescription = null,
-                                                        tint = onPageColor,
-                                                        modifier = Modifier.size(iconBar)
-                                                    )
-                                                }
+                                                Icon(
+                                                    categoryIcon,
+                                                    contentDescription = null,
+                                                    tint = onPageColor.copy(alpha = 0.32f),
+                                                    modifier = Modifier.size(folderIconBig)
+                                                )
                                             }
                                         }
                                         Column(
@@ -608,25 +661,16 @@ fun BlackHoleScreen(
                                 .shadow(shadowElev, RoundedCornerShape(cardCorner))
                                 .clip(RoundedCornerShape(cardCorner))
                                 .background(cardBg)
-                                .border(1.dp, cardBorderColor, RoundedCornerShape(cardCorner))
                                 .clickable { onOpenAppLock() }
                                 .padding(appLockPad)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(appLockCircle)
-                                        .clip(CircleShape)
-                                        .background(thumbBg),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Lock,
-                                        contentDescription = null,
-                                        tint = onPageColor,
-                                        modifier = Modifier.size(iconMd)
-                                    )
-                                }
+                                Icon(
+                                    Icons.Filled.Lock,
+                                    contentDescription = null,
+                                    tint = onPageColor.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(cardIconBig)
+                                )
                                 Spacer(Modifier.width(gapIconW))
                                 Column(Modifier.weight(1f)) {
                                     Text(
@@ -662,6 +706,7 @@ fun BlackHoleScreen(
                     // ══════════════════════════════════════
                     //  INSIDE FOLDER
                     // ══════════════════════════════════════
+                    val category = animatedCategory!!
                     val categoryIcon = categoryInfo[category]!!
 
                     Row(
@@ -745,21 +790,12 @@ fun BlackHoleScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(gapSmallH)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(emptyCircle)
-                                            .clip(CircleShape)
-                                            .background(cardBg)
-                                            .border(1.dp, cardBorderColor, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            categoryIcon,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(iconLg)
-                                        )
-                                    }
+                                    Icon(
+                                        categoryIcon,
+                                        contentDescription = null,
+                                        tint = onPageColor.copy(alpha = 0.28f),
+                                        modifier = Modifier.size(emptyIconBig)
+                                    )
                                     Text(
                                         "Nothing here yet",
                                         fontWeight = FontWeight.SemiBold,
@@ -784,11 +820,13 @@ fun BlackHoleScreen(
                                 items(files, key = { it.absolutePath }) { f ->
                                     Box(
                                         modifier = Modifier
+                                            .animateItem()
                                             .aspectRatio(1f)
-                                            .shadow(shadowElev, RoundedCornerShape(cardCornerSm))
+                                            // No shadow: blur per item
+                                            // while scrolling is jank
+                                            // (same lesson as App Lock rows).
                                             .clip(RoundedCornerShape(cardCornerSm))
                                             .background(cardBg)
-                                            .border(1.dp, cardBorderColor, RoundedCornerShape(cardCornerSm))
                                             .clickable { actionFile = f },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -813,13 +851,20 @@ fun BlackHoleScreen(
                                 verticalArrangement = Arrangement.spacedBy(gapListH)
                             ) {
                                 items(files, key = { it.absolutePath }) { f ->
+                                    // Cached per file: length() is a
+                                    // stat call and SimpleDateFormat
+                                    // is heavy to build per row.
+                                    val fileMeta = remember(f) {
+                                        BlackHoleManager.fileSizeString(f) to
+                                            SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
+                                                .format(Date(f.lastModified()))
+                                    }
                                     Row(
                                         modifier = Modifier
+                                            .animateItem()
                                             .fillMaxWidth()
-                                            .shadow(shadowElev, RoundedCornerShape(cardCornerSm))
                                             .clip(RoundedCornerShape(cardCornerSm))
                                             .background(cardBg)
-                                            .border(1.dp, cardBorderColor, RoundedCornerShape(cardCornerSm))
                                             .clickable { actionFile = f }
                                             .padding(listRowPad),
                                         verticalAlignment = Alignment.CenterVertically
@@ -834,8 +879,8 @@ fun BlackHoleScreen(
                                             Icon(
                                                 categoryIcon,
                                                 contentDescription = null,
-                                                tint = onPageColor,
-                                                modifier = Modifier.size(iconBar)
+                                                tint = onPageColor.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(cardIconBig)
                                             )
                                         }
                                         Spacer(Modifier.width(gapIconW))
@@ -850,10 +895,7 @@ fun BlackHoleScreen(
                                             )
                                             Spacer(Modifier.height(gap2H))
                                             Text(
-                                                "${BlackHoleManager.fileSizeString(f)}  •  ${
-                                                    SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
-                                                        .format(Date(f.lastModified()))
-                                                }",
+                                                "${fileMeta.first}  •  ${fileMeta.second}",
                                                 fontSize = smallFont,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -863,6 +905,8 @@ fun BlackHoleScreen(
                             }
                         }
                     }
+                }
+                }
                 }
             }
         }
@@ -1111,11 +1155,12 @@ fun BlackHoleScreen(
                 shape = RoundedCornerShape(dialogCorner),
                 title = { Text("Rename", fontSize = folderNameFont, color = onPageColor) },
                 text = {
-                    OutlinedTextField(
+                    TextField(
                         value = renameText,
                         onValueChange = { renameText = it },
                         singleLine = true,
-                        shape = RoundedCornerShape(btnCorner),
+                        shape = RoundedCornerShape(cardCorner),
+                        colors = inputColors,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1169,145 +1214,222 @@ fun BlackHoleScreen(
             )
         }
 
-        // ── Settings ── MODERN: black/white only. The default
-        // AlertDialog/Button colours come from the app theme
-        // (pink), so every colour here is set explicitly.
+        // ── Settings ── redesigned modal (2026-12-22): custom
+        // Dialog card, big low-opacity Lock icon in the
+        // background, modern filled inputs whose container
+        // colour changes with the background / on focus, and
+        // the optional Screen protection switch. All colours
+        // are theme variables; all sizes are %.
         if (showSettingsDialog) {
-            AlertDialog(
+            Dialog(
                 onDismissRequest = {
                     showSettingsDialog = false
                     secretConfirmText = ""
-                },
-                containerColor = cardBg,
-                shape = RoundedCornerShape(cardCorner),
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(settingsCircle)
-                                .clip(CircleShape)
-                                .background(thumbBg),
-                            contentAlignment = Alignment.Center
-                        ) {
+                }
+            ) {
+                var modalVisible by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { modalVisible = true }
+                AnimatedVisibility(
+                    visible = modalVisible,
+                    enter = fadeIn(animationSpec = tween(220)) +
+                        scaleIn(
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+                            initialScale = 0.92f
+                        )
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(dialogCorner),
+                        color = cardBg,
+                        contentColor = onPageColor,
+                        shadowElevation = shadowElev,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(modifier = Modifier.clip(RoundedCornerShape(dialogCorner))) {
+                            // Background icon, low opacity
                             Icon(
                                 Icons.Filled.Lock,
                                 contentDescription = null,
-                                tint = onPageColor,
-                                modifier = Modifier.size(iconSm)
+                                tint = onPageColor.copy(alpha = 0.055f),
+                                modifier = Modifier
+                                    .size(minDim * 0.62f)
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = minDim * 0.14f, y = -minDim * 0.14f)
                             )
-                        }
-                        Spacer(Modifier.width(windowW * 0.028f))
-                        Text("Settings", fontWeight = FontWeight.Bold, fontSize = titleFont, color = onPageColor)
-                    }
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(gapSmallH)) {
-                        Text(
-                            "Secret code",
-                            fontSize = labelFont,
-                            color = onPageColor.copy(alpha = 0.6f),
-                            letterSpacing = (minDim.value * 0.0028f).sp
-                        )
-                        OutlinedTextField(
-                            value = secretText,
-                            onValueChange = { v ->
-                                secretText = v.filter { c -> c.isDigit() }
-                            },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.NumberPassword
-                            ),
-                            placeholder = { Text("Enter secret", fontSize = bodyFont) },
-                            shape = RoundedCornerShape(cardCornerSm),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = onPageColor,
-                                unfocusedBorderColor = cardBorderColor,
-                                focusedTextColor = onPageColor,
-                                unfocusedTextColor = onPageColor,
-                                cursorColor = onPageColor,
-                                focusedPlaceholderColor = onPageColor.copy(alpha = 0.4f),
-                                unfocusedPlaceholderColor = onPageColor.copy(alpha = 0.4f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = secretConfirmText,
-                            onValueChange = { v ->
-                                secretConfirmText = v.filter { c -> c.isDigit() }
-                            },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.NumberPassword
-                            ),
-                            placeholder = { Text("Confirm secret", fontSize = bodyFont) },
-                            shape = RoundedCornerShape(cardCornerSm),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = onPageColor,
-                                unfocusedBorderColor = cardBorderColor,
-                                focusedTextColor = onPageColor,
-                                unfocusedTextColor = onPageColor,
-                                cursorColor = onPageColor,
-                                focusedPlaceholderColor = onPageColor.copy(alpha = 0.4f),
-                                unfocusedPlaceholderColor = onPageColor.copy(alpha = 0.4f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            when {
-                                secretText.length < 4 -> {
-                                    Toast.makeText(
-                                        context,
-                                        "Secret must be at least 4 digits",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                            Column(
+                                modifier = Modifier.padding(
+                                    horizontal = windowW * 0.06f,
+                                    vertical = windowH * 0.028f
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(gapSmallH)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Settings,
+                                        contentDescription = null,
+                                        tint = onPageColor.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(cardIconBig)
+                                    )
+                                    Spacer(Modifier.width(windowW * 0.033f))
+                                    Column {
+                                        Text(
+                                            "Settings",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = titleFont,
+                                            color = onPageColor
+                                        )
+                                        Text(
+                                            "Secret code & screen protection",
+                                            fontSize = smallFont,
+                                            color = onPageColor.copy(alpha = 0.55f)
+                                        )
+                                    }
                                 }
-                                secretText != secretConfirmText -> {
-                                    Toast.makeText(
-                                        context,
-                                        "Secrets do not match",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                Text(
+                                    "SECRET CODE",
+                                    fontSize = labelFont,
+                                    color = onPageColor.copy(alpha = 0.6f),
+                                    letterSpacing = (minDim.value * 0.0028f).sp
+                                )
+                                TextField(
+                                    value = secretText,
+                                    onValueChange = { v ->
+                                        secretText = v.filter { c -> c.isDigit() }
+                                    },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.NumberPassword
+                                    ),
+                                    placeholder = { Text("Enter secret", fontSize = bodyFont) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.Lock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(iconSm)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(cardCorner),
+                                    colors = inputColors,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height((windowH * 0.07f).coerceAtLeast(minDim * 0.14f))
+                                )
+                                TextField(
+                                    value = secretConfirmText,
+                                    onValueChange = { v ->
+                                        secretConfirmText = v.filter { c -> c.isDigit() }
+                                    },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.NumberPassword
+                                    ),
+                                    placeholder = { Text("Confirm secret", fontSize = bodyFont) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.Lock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(iconSm)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(cardCorner),
+                                    colors = inputColors,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height((windowH * 0.07f).coerceAtLeast(minDim * 0.14f))
+                                )
+                                // Screen protection: optional on/off,
+                                // applies immediately.
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(cardCorner))
+                                        .background(thumbBg.copy(alpha = 0.5f))
+                                        .padding(
+                                            horizontal = windowW * 0.044f,
+                                            vertical = windowH * 0.014f
+                                        )
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "Screen protection",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = folderNameFont,
+                                            color = onPageColor
+                                        )
+                                        Text(
+                                            "Block screenshots & Recents preview",
+                                            fontSize = smallFont,
+                                            color = onPageColor.copy(alpha = 0.55f)
+                                        )
+                                    }
+                                    Switch(
+                                        checked = screenProtect,
+                                        onCheckedChange = {
+                                            screenProtect = it
+                                            BlackHolePrefs.setScreenProtectEnabled(context, it)
+                                        },
+                                        colors = switchColors
+                                    )
                                 }
-                                !BlackHolePrefs.setSecret(context, secretText) -> {
-                                    Toast.makeText(
-                                        context,
-                                        "Secret must be at least 4 digits",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                                else -> {
-                                    BlackHolePrefs.setThemeIcon(context, selectedIcon)
-                                    settingsSaveKey++
-                                    secretConfirmText = ""
-                                    showSettingsDialog = false
-                                    Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
-                                }
+                                Button(
+                                    onClick = {
+                                        when {
+                                            secretText.length < 4 -> {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Secret must be at least 4 digits",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            secretText != secretConfirmText -> {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Secrets do not match",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            !BlackHolePrefs.setSecret(context, secretText) -> {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Secret must be at least 4 digits",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            else -> {
+                                                BlackHolePrefs.setThemeIcon(context, selectedIcon)
+                                                settingsSaveKey++
+                                                secretConfirmText = ""
+                                                showSettingsDialog = false
+                                                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = onPageColor,
+                                        contentColor = pageBg
+                                    ),
+                                    shape = RoundedCornerShape(cardCorner),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height((windowH * 0.064f).coerceAtLeast(minDim * 0.13f))
+                                ) { Text("Save", fontSize = bodyFont, fontWeight = FontWeight.SemiBold) }
+                                TextButton(
+                                    onClick = {
+                                        showSettingsDialog = false
+                                        secretConfirmText = ""
+                                    },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = onPageColor),
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                ) { Text("Cancel", fontSize = bodyFont) }
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = onPageColor,
-                            contentColor = pageBg
-                        ),
-                        shape = RoundedCornerShape(cardCornerSm)
-                    ) { Text("Save", fontSize = bodyFont) }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            showSettingsDialog = false
-                            secretConfirmText = ""
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = onPageColor)
-                    ) { Text("Cancel", fontSize = bodyFont) }
+                        }
+                    }
                 }
-            )
+            }
         }
     }
 }
@@ -1353,8 +1475,8 @@ private fun BlackHolePhotoThumbnail(file: File, modifier: Modifier = Modifier) {
             Icon(
                 Icons.Filled.Image,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(cellMin * 0.22f)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                modifier = Modifier.size(cellMin * 0.34f)
             )
         }
     }

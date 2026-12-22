@@ -111,6 +111,17 @@ object BlackHolePrefs {
     fun setThemeIcon(context: Context, icon: String) =
         prefs(context).edit().putString(KEY_ICON, icon).apply()
 
+    // Screen protection (FLAG_SECURE while the vault is open):
+    // on by default, optional from Black Hole settings
+    // (2026-12-22, user request).
+    private const val KEY_SCREEN_PROTECT = "screen_protect"
+
+    fun isScreenProtectEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SCREEN_PROTECT, true)
+
+    fun setScreenProtectEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean(KEY_SCREEN_PROTECT, enabled).apply()
+
     fun isDefault(context: Context): Boolean = !isSecretSet(context)
 
     // RATE LIMIT (2026-12-21 audit): the secret is typed on a

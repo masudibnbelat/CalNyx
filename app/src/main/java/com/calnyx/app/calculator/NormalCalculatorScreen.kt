@@ -366,9 +366,15 @@ fun NormalCalculatorScreen(
         var selActive by remember { mutableStateOf(false) }
         var selStart by remember { mutableIntStateOf(0) }
         var selEnd by remember { mutableIntStateOf(0) }
-        fun openBlackHoleSetupIfNeeded() {
-                onOpenBlackHoleSetup()
+        val onOpenBlackHoleSetupRef = rememberUpdatedState(onOpenBlackHoleSetup)
+        val openBlackHoleSetupIfNeeded: () -> Unit = remember {
+                { onOpenBlackHoleSetupRef.value() }
         }
+        val openRootPickerRef = rememberUpdatedState {
+                customRootText = rootDegree.toString()
+                showRootPicker = true
+        }
+        val openRootPicker: () -> Unit = remember { { openRootPickerRef.value() } }
         fun handleKeyLabel(label: String) {
                 if (label == "=" && BlackHolePrefs.matches(
                                 context,
@@ -457,6 +463,12 @@ fun NormalCalculatorScreen(
                         selActive = false
                 }
                 viewModel.onButtonClick(label)
+        }
+        val handleKeyLabelRef = rememberUpdatedState<(String) -> Unit>({ label ->
+                handleKeyLabel(label)
+        })
+        val onKeyLabel: (String) -> Unit = remember {
+                { label -> handleKeyLabelRef.value(label) }
         }
         LaunchedEffect(expression) {
                 if (selActive && (selStart > expression.length || selEnd > expression.length)) {
@@ -1561,11 +1573,8 @@ val keypadSection: @Composable () -> Unit = {
                                                                         text = "√",
                                                                         fontSize = 37,
                                                                         modifier = Modifier.fillMaxSize(),
-                                                                        onClick = { handleKeyLabel("√") },
-                                                                        onLongClick = {
-                                                                                customRootText = rootDegree.toString()
-                                                                                showRootPicker = true
-                                                                        }
+                                                                        onClick = { onKeyLabel("√") },
+                                                                        onLongClick = openRootPicker
                                                                 )
                                                         },
                                                         scientific = {
@@ -1577,11 +1586,8 @@ val keypadSection: @Composable () -> Unit = {
                                                                         rootDegree = rootDegree,
                                                                         rectangular = isCompactWindow,
                                                                         modifier = Modifier.fillMaxSize(),
-                                                                        onRootClick = { handleKeyLabel("NROOT") },
-                                                                        onDegreeClick = {
-                                                                                customRootText = rootDegree.toString()
-                                                                                showRootPicker = true
-                                                                        }
+                                                                        onRootClick = { onKeyLabel("NROOT") },
+                                                                        onDegreeClick = openRootPicker
                                                                 )
                                                         }
                                                 )
@@ -1590,14 +1596,14 @@ val keypadSection: @Composable () -> Unit = {
                                                         text = "^",
                                                         fontSize = 37,
                                                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                                                        onClick = { handleKeyLabel("^") }
+                                                        onClick = { onKeyLabel("^") }
                                                 )
                                                 TopRoundKey(
                                                         rectangular = isCompactWindow,
                                                         text = "E",
                                                         fontSize = 37,
                                                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                                                        onClick = { handleKeyLabel("E") }
+                                                        onClick = { onKeyLabel("E") }
                                                 )
                                                 TopRoundKey(
                                                         rectangular = isCompactWindow,
@@ -1605,7 +1611,7 @@ val keypadSection: @Composable () -> Unit = {
                                                         fontSize = 28,
                                                         bold = true,
                                                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                                                        onClick = { handleKeyLabel("Ans") }
+                                                        onClick = { onKeyLabel("Ans") }
                                                 )
                                         }
                                         // V5: top row ar keypad-er majhe 1 vertical gap (0.8% height).
@@ -1647,55 +1653,55 @@ val keypadSection: @Composable () -> Unit = {
                                                                         horizontalArrangement = Arrangement.spacedBy(gapKeyH),
                                                                         verticalAlignment = Alignment.CenterVertically
                                                                 ) {
-                                                                        CalculatorButton(rectangular = isCompactWindow, text = "AC", modifier = Modifier.weight(1f).fillMaxHeight(), fontScale = keyFontScale, onClick = { handleKeyLabel("AC") })
-                                                                        CalculatorButton(rectangular = isCompactWindow, text = "()", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { handleKeyLabel("()") })
+                                                                        CalculatorButton(rectangular = isCompactWindow, text = "AC", modifier = Modifier.weight(1f).fillMaxHeight(), fontScale = keyFontScale, onClick = { onKeyLabel("AC") })
+                                                                        CalculatorButton(rectangular = isCompactWindow, text = "()", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { onKeyLabel("()") })
                                                                         SwapKey(
                                                                                 scientificExpanded = scientificExpanded,
                                                                                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                                                                                normal = { CalculatorButton(rectangular = isCompactWindow, text = "%", modifier = Modifier.fillMaxSize(), isOperator = true, fontScale = keyFontScale, onClick = { handleKeyLabel("%") }) },
-                                                                                scientific = { CalculatorButton(rectangular = isCompactWindow, text = "π", modifier = Modifier.fillMaxSize(), isOperator = true, fontScale = keyFontScale, onClick = { handleKeyLabel("π") }) }
+                                                                                normal = { CalculatorButton(rectangular = isCompactWindow, text = "%", modifier = Modifier.fillMaxSize(), isOperator = true, fontScale = keyFontScale, onClick = { onKeyLabel("%") }) },
+                                                                                scientific = { CalculatorButton(rectangular = isCompactWindow, text = "π", modifier = Modifier.fillMaxSize(), isOperator = true, fontScale = keyFontScale, onClick = { onKeyLabel("π") }) }
                                                                         )
-                                                                        CalculatorButton(rectangular = isCompactWindow, text = "÷", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { handleKeyLabel("÷") })
+                                                                        CalculatorButton(rectangular = isCompactWindow, text = "÷", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { onKeyLabel("÷") })
                                                                 }
                                                                 Row(
                                                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                                                         horizontalArrangement = Arrangement.spacedBy(gapKeyH),
                                                                         verticalAlignment = Alignment.CenterVertically
                                                                 ) {
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "7", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("7") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "|x|", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("abs") }) })
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "8", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("8") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "ln", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("ln") }) })
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "9", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("9") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "log", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("log") }) })
-                                                                        CalculatorButton(rectangular = isCompactWindow, text = "×", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { handleKeyLabel("×") })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "7", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("7") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "|x|", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("abs") }) })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "8", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("8") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "ln", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("ln") }) })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "9", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("9") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "log", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("log") }) })
+                                                                        CalculatorButton(rectangular = isCompactWindow, text = "×", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { onKeyLabel("×") })
                                                                 }
                                                                 Row(
                                                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                                                         horizontalArrangement = Arrangement.spacedBy(gapKeyH),
                                                                         verticalAlignment = Alignment.CenterVertically
                                                                 ) {
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "4", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("4") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "sin", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("sin") }) })
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "5", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("5") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "cos", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("cos") }) })
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "6", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("6") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "tan", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("tan") }) })
-                                                                        CalculatorButton(rectangular = isCompactWindow, text = "−", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { handleKeyLabel("−") })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "4", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("4") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "sin", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("sin") }) })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "5", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("5") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "cos", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("cos") }) })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "6", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("6") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "tan", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("tan") }) })
+                                                                        CalculatorButton(rectangular = isCompactWindow, text = "−", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { onKeyLabel("−") })
                                                                 }
                                                                 Row(
                                                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                                                         horizontalArrangement = Arrangement.spacedBy(gapKeyH),
                                                                         verticalAlignment = Alignment.CenterVertically
                                                                 ) {
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "1", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("1") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "sin⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("asin") }) })
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "2", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("2") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "cos⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("acos") }) })
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "3", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("3") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "tan⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("atan") }) })
-                                                                        CalculatorButton(rectangular = isCompactWindow, text = "+", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { handleKeyLabel("+") })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "1", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("1") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "sin⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("asin") }) })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "2", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("2") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "cos⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("acos") }) })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "3", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("3") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "tan⁻¹", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("atan") }) })
+                                                                        CalculatorButton(rectangular = isCompactWindow, text = "+", modifier = Modifier.weight(1f).fillMaxHeight(), isOperator = true, fontScale = keyFontScale, onClick = { onKeyLabel("+") })
                                                                 }
                                                                 Row(
                                                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                                                         horizontalArrangement = Arrangement.spacedBy(gapKeyH),
                                                                         verticalAlignment = Alignment.CenterVertically
                                                                 ) {
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "0", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("0") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "!", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("!") }) })
-                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = ".", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel(".") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "eˣ", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { handleKeyLabel("exp") }) })
-                                                                        CalculatorButton(rectangular = isCompactWindow, text = "⌫", modifier = Modifier.weight(1f).fillMaxHeight(), fontScale = keyFontScale, onClick = { handleKeyLabel("⌫") })
-                                                                        CalculatorButton(rectangular = isCompactWindow, text = "=", modifier = Modifier.weight(1f).fillMaxHeight(), fontScale = keyFontScale, onLongClick = { openBlackHoleSetupIfNeeded() }, onClick = { handleKeyLabel("=") })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = "0", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("0") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "!", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("!") }) })
+                                                                        SwapKey(scientificExpanded = scientificExpanded, modifier = Modifier.weight(1f).fillMaxHeight(), normal = { CalculatorButton(rectangular = isCompactWindow, text = ".", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel(".") }) }, scientific = { ScientificTextKey(rectangular = isCompactWindow, text = "eˣ", modifier = Modifier.fillMaxSize(), fontScale = keyFontScale, onClick = { onKeyLabel("exp") }) })
+                                                                        CalculatorButton(rectangular = isCompactWindow, text = "⌫", modifier = Modifier.weight(1f).fillMaxHeight(), fontScale = keyFontScale, onClick = { onKeyLabel("⌫") })
+                                                                        CalculatorButton(rectangular = isCompactWindow, text = "=", modifier = Modifier.weight(1f).fillMaxHeight(), fontScale = keyFontScale, onLongClick = openBlackHoleSetupIfNeeded, onClick = { onKeyLabel("=") })
                                                                 }
                                                         }
                                                 } else {

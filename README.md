@@ -37,9 +37,10 @@ temporarily turn off Play Store → profile → Play Protect → gear →
 - **Black Hole** — a hidden vault for photos, videos, documents and audio,
   opened from the calculator with a secret calculation. It closes itself
   the moment you leave the app, and screenshots / the Recents thumbnail
-  are blocked while it is open.
-- **App Lock** — lock any app; opening it shows the calculator until the
-  secret code is entered. It also holds in split-screen and floating
+  are blocked while it is open (Screen protection in Black Hole
+  settings, on by default, can be turned off).
+- **App Lock** — lock any app (locked apps are listed first); opening
+  it shows the calculator until the secret code is entered. It also holds in split-screen and floating
   (mini) windows, hides locked apps' notifications, and protects its
   own Settings pages and uninstall while it is on — turn App Lock off
   inside the app before uninstalling CalNyx.
@@ -90,9 +91,9 @@ feature that needs them is used.
 
 ## App icon
 
-Black **+ − × ÷** symbols on white, at medium size with empty space
-around them inside the adaptive-icon safe zone, with matching legacy
-and round icons for every density.
+Four black rounded squares (**−**, **×**, **+**, **=**) on white, at
+medium size with empty space around them inside the adaptive-icon safe
+zone, with matching legacy and round icons for every density.
 
 ## Build
 
@@ -108,6 +109,22 @@ The debug APK lands in `app/build/outputs/apk/debug/`.
 Version name comes from the latest git tag (`vX.Y.Z`) and version code
 from the commit count, so a release is: commit → tag → build → push.
 See `RELEASE.md` and `release.sh` for the release flow.
+
+### Baseline Profile
+
+The `:baselineprofile` module generates the real Baseline Profile on a
+connected phone (Android 13+ needs no root). With the phone connected
+by USB and USB debugging on:
+
+```bash
+./gradlew :app:generateBaselineProfile
+```
+
+The generated profile is saved to
+`app/src/main/generated/baselineProfiles/` and merged into the next
+release build. Generation is manual only — `assembleRelease` never
+needs a phone, and until a profile is generated the hand-written
+`app/src/main/baseline-prof.txt` ships instead.
 
 ## Project structure
 

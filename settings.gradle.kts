@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "CalNyx"
-include(":app")
+include(":app", ":baselineprofile")

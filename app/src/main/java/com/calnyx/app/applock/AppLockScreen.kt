@@ -54,7 +54,17 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +75,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -72,12 +83,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -164,39 +176,42 @@ fun AppLockScreen(
     darkTheme: Boolean = isSystemInDarkTheme()
 ) {
     val context = LocalContext.current
-    val isDark = darkTheme
-    val pageBg = if (isDark) Color(0xFF0E0E0E) else Color(0xFFF6F4EF)
-    val cardBg = if (isDark) Color(0xFF1B1B1B) else Color(0xFFFFFFFF)
-    val cardBorderColor = if (isDark) Color(0xFF2B2B2B) else Color(0xFFE9E6DF)
-    val onPageColor = if (isDark) Color(0xFFF6F4EF) else Color(0xFF0E0E0E)
-    val thumbBg = if (isDark) Color(0xFF262626) else Color(0xFFEFEDE8)
+    // Colour variables only (2026-12-22): every colour comes
+    // from the theme (Color.kt) through colorScheme, same
+    // mapping as Black Hole. darkTheme is kept only because
+    // NavGraph passes it; colours no longer depend on it.
+    val colorScheme = MaterialTheme.colorScheme
+    val pageBg = colorScheme.background
+    val cardBg = colorScheme.surfaceContainer
+    val cardBorderColor = colorScheme.outline
+    val onPageColor = colorScheme.onBackground
+    val thumbBg = colorScheme.surfaceVariant
 
-    // B/W colours for the search OutlinedTextField on this screen:
-    // the theme defaults would paint the focused border in the
-    // theme's primary colour.
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = onPageColor,
-        unfocusedBorderColor = cardBorderColor,
-        focusedTextColor = onPageColor,
-        unfocusedTextColor = onPageColor,
-        cursorColor = onPageColor,
-        focusedPlaceholderColor = onPageColor.copy(alpha = 0.4f),
-        unfocusedPlaceholderColor = onPageColor.copy(alpha = 0.4f),
-        focusedLabelColor = onPageColor.copy(alpha = 0.6f),
-        unfocusedLabelColor = onPageColor.copy(alpha = 0.6f)
-    )
-    // B/W colours for both Switches: the theme default checked
-    // track is the primary colour.
+    // Switch colours from the same variables: the theme
+    // default checked track is the primary colour.
     val switchColors = SwitchDefaults.colors(
         checkedTrackColor = onPageColor,
         checkedThumbColor = pageBg,
-        uncheckedTrackColor = cardBorderColor,
-        uncheckedThumbColor = onPageColor
+        uncheckedTrackColor = cardBorderColor.copy(alpha = 0.55f),
+        uncheckedThumbColor = onPageColor.copy(alpha = 0.7f)
     )
 
     var isEnabled by remember { mutableStateOf(AppLockManager.isEnabled(context)) }
     var lockedSet by remember { mutableStateOf(AppLockManager.getLockedPackages(context)) }
     var search by remember { mutableStateOf("") }
+    val searchInteractionSource = remember { MutableInteractionSource() }
+    val searchFocused by searchInteractionSource.collectIsFocusedAsState()
+    val searchBg by animateColorAsState(
+        targetValue = if (searchFocused) colorScheme.surfaceContainerHighest else cardBg,
+        animationSpec = tween(220),
+        label = "searchBg"
+    )
+    val searchBorder by animateColorAsState(
+        targetValue = if (searchFocused) onPageColor.copy(alpha = 0.55f)
+        else cardBorderColor.copy(alpha = 0.6f),
+        animationSpec = tween(220),
+        label = "searchBorder"
+    )
     var apps by remember { mutableStateOf<List<LaunchableApp>>(AppListCache.apps ?: emptyList()) }
     var loading by remember { mutableStateOf(AppListCache.apps == null) }
 
@@ -274,14 +289,20 @@ fun AppLockScreen(
         loading = false
     }
 
-    val filtered = remember(apps, search) {
+    val filtered = remember(apps, search, lockedSet) {
         // Settings never appears, even from a list cached
         // before this rule existed.
         val lockable = apps.filter {
             !AppLockManager.isSettingsPackage(it.packageName)
         }
-        if (search.isBlank()) lockable
+        val result = if (search.isBlank()) lockable
         else lockable.filter { it.label.contains(search, ignoreCase = true) }
+        // Locked apps on top, then the rest; alphabetical
+        // inside each group (2026-12-22).
+        result.sortedWith(
+            compareByDescending<LaunchableApp> { it.packageName in lockedSet }
+                .thenBy { it.label.lowercase() }
+        )
     }
 
     Surface(
@@ -330,7 +351,13 @@ fun AppLockScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = windowW * 0.044f),
                 verticalArrangement = Arrangement.spacedBy(windowH * 0.019f)
             ) {
-                if (isEnabled && !accessibilityOn) {
+                AnimatedVisibility(
+                    visible = isEnabled && !accessibilityOn,
+                    enter = fadeIn(animationSpec = tween(240)) +
+                        expandVertically(animationSpec = tween(240)),
+                    exit = fadeOut(animationSpec = tween(180)) +
+                        shrinkVertically(animationSpec = tween(180))
+                ) {
                     // FIXED2: Android 13+ Restricted Settings.
                     // If the app was installed from an APK (not Play Store),
                     // Android blocks Accessibility until the user allows it
@@ -390,20 +417,72 @@ fun AppLockScreen(
 
             }
 
-            Spacer(Modifier.height(windowH * 0.019f))
+            Spacer(Modifier.height(windowH * 0.008f))
 
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                singleLine = true,
-                placeholder = { Text("Search app") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                shape = RoundedCornerShape(minDim * 0.039f),
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = windowW * 0.044f)
-            )
+            // Compact search bar (2026-12-22): height and the
+            // space above/below are % of the window, so it
+            // stays responsive; background/border colours
+            // animate on focus.
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = windowW * 0.044f)
+                    .height((windowH * 0.058f).coerceAtLeast(minDim * 0.125f))
+                    .clip(RoundedCornerShape(minDim * 0.039f))
+                    .background(searchBg)
+                    .border(1.dp, searchBorder, RoundedCornerShape(minDim * 0.039f))
+                    .padding(horizontal = windowW * 0.033f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        tint = onPageColor.copy(alpha = if (searchFocused) 0.75f else 0.45f),
+                        modifier = Modifier.size(minDim * 0.056f)
+                    )
+                    Spacer(Modifier.width(windowW * 0.022f))
+                    Box(Modifier.weight(1f)) {
+                        if (search.isEmpty()) {
+                            Text(
+                                "Search app",
+                                color = onPageColor.copy(alpha = 0.4f),
+                                fontSize = (minDim.value * 0.039f).sp
+                            )
+                        }
+                        BasicTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = onPageColor,
+                                fontSize = (minDim.value * 0.039f).sp
+                            ),
+                            cursorBrush = SolidColor(onPageColor),
+                            interactionSource = searchInteractionSource,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = search.isNotEmpty(),
+                        enter = fadeIn(animationSpec = tween(180)),
+                        exit = fadeOut(animationSpec = tween(140))
+                    ) {
+                        IconButton(
+                            onClick = { search = "" },
+                            modifier = Modifier.size(minDim * 0.09f)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = onPageColor.copy(alpha = 0.55f),
+                                modifier = Modifier.size(minDim * 0.05f)
+                            )
+                        }
+                    }
+                }
+            }
 
-            Spacer(Modifier.height(windowH * 0.019f))
+            Spacer(Modifier.height(windowH * 0.008f))
 
                 if (loading) {
                     Box(Modifier.weight(1f).fillMaxWidth().padding(minDim * 0.067f), contentAlignment = Alignment.Center) {
@@ -427,13 +506,19 @@ fun AppLockScreen(
                     ) {
                         items(filtered, key = { it.packageName }) { app ->
                             val locked = app.packageName in lockedSet
+                            val rowBg by animateColorAsState(
+                                targetValue = if (locked) colorScheme.surfaceContainerHighest else cardBg,
+                                animationSpec = tween(260),
+                                label = "appRowBg"
+                            )
                             // SPEED FIX: no .shadow() on rows - the blur
                             // per card while scrolling was the lag.
                             // Border + clip give the same look.
                             Row(
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.animateItem()
+                                    .fillMaxWidth()
                                     .clip(RoundedCornerShape(minDim * 0.044f))
-                                    .background(cardBg)
+                                    .background(rowBg)
                                     .border(1.dp, cardBorderColor, RoundedCornerShape(minDim * 0.044f))
                                     .padding(minDim * 0.039f),
                                 verticalAlignment = Alignment.CenterVertically
