@@ -435,6 +435,41 @@ class AppLockService : AccessibilityService() {
             }
         }
 
+        // Floating ball double-tap calls this: paste whatever
+        // is on the clipboard into the focused text field of
+        // the app in front. Returns null when Accessibility is
+        // not running, false when no text field is focused (or
+        // the field refused the paste), true when pasted.
+        fun requestPasteClipboard(): Boolean? {
+            val service = instance ?: return null
+            return try {
+                service.pasteIntoFocusedField()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        // Ball gestures: system navigation actions.
+        fun requestBack(): Boolean = globalAction(
+            AccessibilityService.GLOBAL_ACTION_BACK
+        )
+
+        fun requestHome(): Boolean = globalAction(
+            AccessibilityService.GLOBAL_ACTION_HOME
+        )
+
+        fun requestRecents(): Boolean = globalAction(
+            AccessibilityService.GLOBAL_ACTION_RECENTS
+        )
+
+        private fun globalAction(action: Int): Boolean {
+            return try {
+                instance?.performGlobalAction(action) == true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun requestLockScreen(): Boolean {
             return try {
                 instance?.performGlobalAction(
@@ -457,6 +492,67 @@ class AppLockService : AccessibilityService() {
             } catch (_: Exception) {
                 false
             }
+        }
+    }
+
+    // Paste via the focused node's own ACTION_PASTE, so the
+    // target app reads the clipboard itself (background apps
+    // cannot). Falls back to inserting the clipboard text at
+    // the cursor with ACTION_SET_TEXT when the field exposes
+    // no paste action but the clip is readable here.
+    private fun pasteIntoFocusedField(): Boolean {
+        var node: AccessibilityNodeInfo? = null
+        try {
+            node = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (node == null) {
+                val root = rootInActiveWindow
+                node = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (node == null) root?.recycle()
+            }
+            val field = node ?: return false
+            val supportsPaste = field.actionList.any {
+                it.id == AccessibilityNodeInfo.ACTION_PASTE
+            }
+            if (supportsPaste &&
+                field.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            ) {
+                return true
+            }
+            // Fallback: insert at the selection, keeping the
+            // rest of the existing text untouched.
+            val clipText = try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE)
+                    as? android.content.ClipboardManager
+                cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(this)?.toString()
+            } catch (_: Exception) {
+                null
+            }
+            if (clipText.isNullOrEmpty()) return false
+            val existing = field.text?.toString() ?: ""
+            val selStart = field.textSelectionStart
+            val selEnd = field.textSelectionEnd
+            val newText = if (selStart in 0..existing.length &&
+                selEnd in selStart..existing.length
+            ) {
+                existing.substring(0, selStart) + clipText +
+                    existing.substring(selEnd)
+            } else {
+                existing + clipText
+            }
+            val args = android.os.Bundle().apply {
+                putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    newText
+                )
+            }
+            return field.performAction(
+                AccessibilityNodeInfo.ACTION_SET_TEXT, args
+            )
+        } catch (_: Exception) {
+            return false
+        } finally {
+            try { node?.recycle() } catch (_: Exception) {}
         }
     }
 

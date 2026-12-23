@@ -43,6 +43,18 @@ android {
         }
     }
 
+    // Gradle Managed Device for CI (GitHub Actions): lets the
+    // profile be generated on an emulator there, no phone or
+    // USB needed. Only used when -PciBaselineProfile is passed;
+    // a local run still uses the connected phone.
+    testOptions.managedDevices.devices {
+        create<com.android.build.api.dsl.ManagedVirtualDevice>("pixel6Api33") {
+            device = "Pixel 6"
+            apiLevel = 33
+            systemImageSource = "aosp"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -56,8 +68,16 @@ android {
 }
 
 baselineProfile {
-    // Generate on the connected phone, no managed device.
-    useConnectedDevices = true
+    // Local: generate on the connected phone.
+    // CI (-PciBaselineProfile, see
+    // .github/workflows/baseline-profile.yml): generate on the
+    // Gradle Managed Device emulator instead, no phone needed.
+    if (project.hasProperty("ciBaselineProfile")) {
+        managedDevices += "pixel6Api33"
+        useConnectedDevices = false
+    } else {
+        useConnectedDevices = true
+    }
 }
 
 dependencies {

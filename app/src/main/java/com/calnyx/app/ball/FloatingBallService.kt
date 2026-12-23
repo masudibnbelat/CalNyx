@@ -27,7 +27,8 @@
 // panel). The old View-based panel is removed - Compose needs a
 // real Activity, and only an Activity can request Camera
 // permission for the flashlight. Size / opacity come from
-// MoanControlPrefs. Tap = panel, drag = move.
+// MoanControlPrefs. Tap = panel, double-tap = paste clipboard
+// into the focused text field (via Accessibility), drag = move.
 package com.calnyx.app.ball
 
 import android.animation.ValueAnimator
@@ -60,7 +61,9 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.calnyx.app.spy.SpyScreenRecordService
+import com.calnyx.app.applock.AppLockService
 import com.calnyx.app.R
+import com.calnyx.app.moan.BallAction
 import com.calnyx.app.moan.MoanControlPrefs
 import com.calnyx.app.hardcore.OrientationGuard
 
@@ -75,8 +78,8 @@ class FloatingBallService : Service() {
         // Snap glide duration is scaled by distance between
         // these bounds, so a short hop is quick and a full
         // cross-screen glide does not feel rushed.
-        private const val SNAP_ANIM_MIN_MS = 220L
-        private const val SNAP_ANIM_MAX_MS = 450L
+        private const val SNAP_ANIM_MIN_MS = 160L
+        private const val SNAP_ANIM_MAX_MS = 340L
         // Fling speed (px/s) past which the release direction,
         // not the ball's position, picks the docked edge.
         private const val FLING_VELOCITY_PX_S = 800f
@@ -277,7 +280,7 @@ class FloatingBallService : Service() {
         }
         val distance = kotlin.math.abs(targetX - fromX)
         val animator = ValueAnimator.ofInt(fromX, targetX).apply {
-            duration = (180L + distance / 4L)
+            duration = (140L + distance / 5L)
                 .coerceIn(SNAP_ANIM_MIN_MS, SNAP_ANIM_MAX_MS)
             // Fast-out, slow-in: starts moving at once, then
             // settles into the edge instead of stopping dead.
@@ -537,14 +540,23 @@ class FloatingBallService : Service() {
         // reset at that moment so the ball does not jump.
         // Press / drag / release also scale the ball a little,
         // so a touch always gives visible feedback.
-        val touchSlop = (ViewConfiguration.get(this).scaledTouchSlop * 3 / 2)
-            .coerceAtLeast(dpToPx(10))
+        // TOUCH FEEL (2026-12-23): plain system slop (was x1.5)
+        // so a drag starts almost as soon as the finger moves,
+        // and the follow below is smoothed so it still feels
+        // soft instead of jumpy.
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+            .coerceAtLeast(dpToPx(6))
         var downX = 0f
         var downY = 0f
         var startX = 0
         var startY = 0
         var dragging = false
         var velocityTracker: VelocityTracker? = null
+        // Smoothed drag position: the ball eases toward the
+        // finger target each move event (flexible feel, no
+        // raw 1:1 jitter, no laggy dead zone either).
+        var smoothX = 0f
+        var smoothY = 0f
 
         fun pressScale(scale: Float, durationMs: Long, overshoot: Boolean = false) {
             view.animate().cancel()
@@ -557,6 +569,163 @@ class FloatingBallService : Service() {
                     else PathInterpolator(0.2f, 0f, 0f, 1f)
                 )
                 .start()
+        }
+
+        // BALL GESTURES (2026-12-23): single / double / triple
+        // tap each run the action assigned in Hardcore >
+        // Floating Ball (defaults: panel / paste / nothing).
+        // A tap waits 260ms only while a higher tap count has
+        // a real action. A tucked ball still untucks at once.
+        val tapHandler = Handler(Looper.getMainLooper())
+        var pendingSingleTap: Runnable? = null
+        var lastTapUpAt = 0L
+        var tapCount = 0
+
+        fun cancelPendingSingleTap() {
+            pendingSingleTap?.let { tapHandler.removeCallbacks(it) }
+            pendingSingleTap = null
+            tapCount = 0
+        }
+
+        fun handleSingleTap(sizeNow: Int) {
+            if (isTucked) {
+                // TUCK: a tap on the tucked ball only
+                // slides it back out to the edge - it
+                // must NOT open the panel / toolbar.
+                val leftSide = isLeftSide(p.x, sizeNow)
+                val docked = dockedX(leftSide, sizeNow)
+                animateBallTo(docked, false) {
+                    MoanControlPrefs.setBallPosition(this, docked, p.y)
+                    MoanControlPrefs.setBallTucked(this, false)
+                }
+            } else if (SpyScreenRecordService.isRecording) {
+                // While a screen recording runs, the ball
+                // opens the recording toolbar, not the
+                // panel. Otherwise: open ONLY the panel.
+                // The ball must NEVER open the app itself.
+                // If the panel cannot open, just toast -
+                // no fallback to CalNyx.
+                try {
+                    SpyScreenRecordService.openToolbar(this@FloatingBallService)
+                } catch (_: Exception) {
+                }
+            } else {
+                try {
+                    val panel = Intent(
+                        this@FloatingBallService,
+                        BallPanelActivity::class.java
+                    ).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                    }
+                    startActivity(panel)
+                } catch (_: Exception) {
+                    try {
+                        Toast.makeText(
+                            this@FloatingBallService,
+                            "Panel could not open.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+
+        fun toast(message: String) {
+            try {
+                Toast.makeText(
+                    this@FloatingBallService, message, Toast.LENGTH_SHORT
+                ).show()
+            } catch (_: Exception) {
+            }
+        }
+
+        fun toggleTorchFromBall() {
+            try {
+                val cm = getSystemService(Context.CAMERA_SERVICE)
+                    as android.hardware.camera2.CameraManager
+                val id = cm.cameraIdList.firstOrNull { camId ->
+                    try {
+                        cm.getCameraCharacteristics(camId).get(
+                            android.hardware.camera2.CameraCharacteristics
+                                .FLASH_INFO_AVAILABLE
+                        ) == true
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                if (id == null) {
+                    toast("This phone has no flash.")
+                    return
+                }
+                val on = !MoanControlPrefs.isTorchOn(this)
+                cm.setTorchMode(id, on)
+                MoanControlPrefs.setTorchOn(this, on)
+                toast(if (on) "Flashlight on" else "Flashlight off")
+            } catch (_: Exception) {
+                MoanControlPrefs.setTorchOn(this, false)
+                toast("Flashlight did not work. Allow Camera permission for CalNyx.")
+            }
+        }
+
+        // Run the action assigned to a tap count in
+        // Hardcore > Floating Ball > Ball gestures.
+        fun executeBallAction(action: BallAction, sizeNow: Int) {
+            when (action) {
+                BallAction.NONE -> Unit
+                BallAction.PANEL -> handleSingleTap(sizeNow)
+                BallAction.PASTE -> {
+                    try {
+                        view.performHapticFeedback(
+                            HapticFeedbackConstants.LONG_PRESS
+                        )
+                    } catch (_: Exception) {
+                    }
+                    when (AppLockService.requestPasteClipboard()) {
+                        true -> toast("Pasted")
+                        false -> toast(
+                            "Tap a text field first, then tap the ball."
+                        )
+                        null -> toast(
+                            "Turn on Accessibility (App Lock) to paste with the ball."
+                        )
+                    }
+                }
+                BallAction.SCREENSHOT -> {
+                    if (!AppLockService.requestOfficialScreenshot()) {
+                        toast("Screenshot needs Accessibility on (App Lock).")
+                    }
+                }
+                BallAction.TORCH -> toggleTorchFromBall()
+                BallAction.POWER -> {
+                    if (!AppLockService.requestPowerDialog()) {
+                        toast("Power menu needs Accessibility on (App Lock).")
+                    }
+                }
+                BallAction.LOCK -> {
+                    if (!AppLockService.requestLockScreen()) {
+                        toast("Lock screen needs Accessibility on (App Lock).")
+                    }
+                }
+                BallAction.BACK -> {
+                    if (!AppLockService.requestBack()) {
+                        toast("Back needs Accessibility on (App Lock).")
+                    }
+                }
+                BallAction.HOME -> {
+                    if (!AppLockService.requestHome()) {
+                        toast("Home needs Accessibility on (App Lock).")
+                    }
+                }
+                BallAction.RECENTS -> {
+                    if (!AppLockService.requestRecents()) {
+                        toast("Recent apps needs Accessibility on (App Lock).")
+                    }
+                }
+            }
         }
 
         view.setOnTouchListener { _, event ->
@@ -575,7 +744,15 @@ class FloatingBallService : Service() {
                     startX = p.x
                     startY = p.y
                     dragging = false
-                    pressScale(0.90f, 90L)
+                    smoothX = p.x.toFloat()
+                    smoothY = p.y.toFloat()
+                    pressScale(0.92f, 60L)
+                    try {
+                        view.performHapticFeedback(
+                            HapticFeedbackConstants.VIRTUAL_KEY
+                        )
+                    } catch (_: Exception) {
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -591,6 +768,7 @@ class FloatingBallService : Service() {
                             return@setOnTouchListener true
                         }
                         dragging = true
+                        cancelPendingSingleTap()
                         // Dragging a tucked ball inward undocks it.
                         isTucked = false
                         // Re-anchor here so the ball follows from
@@ -599,10 +777,14 @@ class FloatingBallService : Service() {
                         downY = event.rawY
                         startX = p.x
                         startY = p.y
-                        pressScale(1.06f, 140L)
+                        pressScale(1.05f, 100L)
                     }
-                    p.x = startX + kotlin.math.round(event.rawX - downX).toInt()
-                    p.y = startY + kotlin.math.round(event.rawY - downY).toInt()
+                    val targetX = startX + (event.rawX - downX)
+                    val targetY = startY + (event.rawY - downY)
+                    smoothX += (targetX - smoothX) * 0.65f
+                    smoothY += (targetY - smoothY) * 0.65f
+                    p.x = kotlin.math.round(smoothX).toInt()
+                    p.y = kotlin.math.round(smoothY).toInt()
                     clampDragPosition(p, sizeNow)
                     try {
                         wm.updateViewLayout(view, p)
@@ -616,56 +798,58 @@ class FloatingBallService : Service() {
                     val velocityX = velocityTracker?.xVelocity ?: 0f
                     velocityTracker?.recycle()
                     velocityTracker = null
-                    pressScale(1f, 220L, overshoot = true)
+                    pressScale(1f, 160L, overshoot = true)
                     if (!dragging) {
-                        try {
-                            view.performHapticFeedback(
-                                HapticFeedbackConstants.VIRTUAL_KEY
-                            )
-                        } catch (_: Exception) {
-                        }
                         if (isTucked) {
-                            // TUCK: a tap on the tucked ball only
-                            // slides it back out to the edge - it
-                            // must NOT open the panel / toolbar.
-                            val leftSide = isLeftSide(p.x, sizeNow)
-                            val docked = dockedX(leftSide, sizeNow)
-                            animateBallTo(docked, false) {
-                                MoanControlPrefs.setBallPosition(this, docked, p.y)
-                                MoanControlPrefs.setBallTucked(this, false)
-                            }
-                        } else if (SpyScreenRecordService.isRecording) {
-                            // While a screen recording runs, the ball
-                            // opens the recording toolbar, not the
-                            // panel. Otherwise: open ONLY the panel.
-                            // The ball must NEVER open the app itself.
-                            // If the panel cannot open, just toast -
-                            // no fallback to CalNyx.
-                            try {
-                                SpyScreenRecordService.openToolbar(this@FloatingBallService)
-                            } catch (_: Exception) {
-                            }
+                            cancelPendingSingleTap()
+                            handleSingleTap(sizeNow)
                         } else {
-                            try {
-                                val panel = Intent(
-                                    this@FloatingBallService,
-                                    BallPanelActivity::class.java
-                                ).apply {
-                                    addFlags(
-                                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            // Count taps: single / double /
+                            // triple, each running its assigned
+                            // action. Wait only while a higher
+                            // tap count still has a real action,
+                            // so a lone single tap stays instant.
+                            val now = android.os.SystemClock.uptimeMillis()
+                            tapCount = if (pendingSingleTap != null &&
+                                now - lastTapUpAt <= 260L
+                            ) {
+                                tapCount + 1
+                            } else {
+                                1
+                            }
+                            lastTapUpAt = now
+                            pendingSingleTap?.let {
+                                tapHandler.removeCallbacks(it)
+                            }
+                            pendingSingleTap = null
+                            val higherHasAction = (tapCount + 1..3).any {
+                                MoanControlPrefs.getBallAction(
+                                    this@FloatingBallService, it
+                                ) != BallAction.NONE
+                            }
+                            val countNow = tapCount
+                            if (countNow >= 3 || !higherHasAction) {
+                                tapCount = 0
+                                executeBallAction(
+                                    MoanControlPrefs.getBallAction(
+                                        this@FloatingBallService, countNow
+                                    ),
+                                    sizeNow
+                                )
+                            } else {
+                                val runnable = Runnable {
+                                    pendingSingleTap = null
+                                    tapCount = 0
+                                    executeBallAction(
+                                        MoanControlPrefs.getBallAction(
+                                            this@FloatingBallService,
+                                            countNow
+                                        ),
+                                        sizeNow
                                     )
                                 }
-                                startActivity(panel)
-                            } catch (_: Exception) {
-                                try {
-                                    Toast.makeText(
-                                        this@FloatingBallService,
-                                        "Panel could not open.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } catch (_: Exception) {
-                                }
+                                pendingSingleTap = runnable
+                                tapHandler.postDelayed(runnable, 260L)
                             }
                         }
                     } else {
@@ -684,6 +868,7 @@ class FloatingBallService : Service() {
                     velocityTracker?.recycle()
                     velocityTracker = null
                     pressScale(1f, 180L)
+                    cancelPendingSingleTap()
                     if (dragging) settleAfterDrag(sizeNow)
                     dragging = false
                     true

@@ -211,6 +211,7 @@ import com.calnyx.app.icons.Language
 import com.calnyx.app.icons.Calculate
 import androidx.compose.material.icons.filled.Info
 import com.calnyx.app.icons.Functions
+import com.calnyx.app.icons.Github
 import com.calnyx.app.icons.History
 import androidx.compose.material.icons.filled.Home
 import com.calnyx.app.icons.LightMode
@@ -246,6 +247,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -253,6 +255,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import android.app.Activity
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -434,6 +437,7 @@ val menuScreens =
 // with this link. To change it, edit this one line - the
 // browser intent below uses it.
 private const val WEBSITE_URL = "https://masudibnbelat.vercel.app"
+private const val GITHUB_URL = "https://github.com/masudibnbelat/CalNyx"
 
 // PRIVACY (2026-11-07): "was backgrounded" flag, PERSISTED in
 // SharedPreferences (not just remember) so it survives a process
@@ -1523,6 +1527,49 @@ private fun TopBarCircleButton(
 // button (opens the existing UpdateDialog - no new update
 // mechanism), a description of the app, and a Developer Contact
 // row (tap it to open masudibnbelat.vercel.app in the browser).
+
+// APP ICON PREVIEW: the two launcher icons drawn in Compose
+// (the real ones are adaptive-icon XML, which painterResource
+// cannot load). Default = black circles on white, Black =
+// white circles on black, medium size with empty space around.
+@Composable
+private fun AppIconPreview(black: Boolean, size: Dp) {
+    val bg = if (black) Color.Black else Color.White
+    val circle = if (black) Color.White else Color.Black
+    val symbol = if (black) Color.Black else Color.White
+    val block = size * 0.58f
+    val gap = block * 0.045f
+    val dia = (block - gap) / 2
+    Box(
+            modifier = Modifier.size(size)
+                    .clip(RoundedCornerShape(size * 0.22f))
+                    .background(bg),
+            contentAlignment = Alignment.Center
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            listOf(listOf("\u2212", "\u00D7"), listOf("+", "=")).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { sym ->
+                        Box(
+                                modifier = Modifier.size(dia)
+                                        .clip(CircleShape)
+                                        .background(circle),
+                                contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                    text = sym,
+                                    fontSize = (dia.value * 0.52f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = symbol
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AboutPage(
         appVersion: String,
@@ -1579,6 +1626,61 @@ private fun AboutPage(
     // Permissions section state: same list as the introduction.
     // Refreshed after every grant and every return from Settings.
     var permStates by remember { mutableStateOf(OnboardingPermissions.checkAll(context)) }
+    // App icon choice: which launcher alias is enabled right now.
+    var blackIconSelected by remember {
+        mutableStateOf(
+            try {
+                context.packageManager.getComponentEnabledSetting(
+                    ComponentName(context.packageName, context.packageName + ".MainActivityBlack")
+                ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } catch (_: Exception) {
+                false
+            }
+        )
+    }
+    fun setAppIcon(black: Boolean) {
+        if (black == blackIconSelected) return
+        try {
+            val pm = context.packageManager
+            val chosen = ComponentName(
+                context.packageName,
+                context.packageName + if (black) ".MainActivityBlack" else ".MainActivityDefault"
+            )
+            val other = ComponentName(
+                context.packageName,
+                context.packageName + if (black) ".MainActivityDefault" else ".MainActivityBlack"
+            )
+            // Enable the chosen alias first so the launcher never
+            // sees zero icons, then disable the other one.
+            pm.setComponentEnabledSetting(
+                chosen,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            pm.setComponentEnabledSetting(
+                other,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            blackIconSelected = black
+            Toast.makeText(context, "App icon changed", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, "Could not change the app icon", Toast.LENGTH_SHORT).show()
+        }
+    }
+    // Developer Contact entrance animation (fade + rise).
+    var contactVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { contactVisible = true }
+    val contactAlpha by animateFloatAsState(
+        targetValue = if (contactVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 550),
+        label = "contactAlpha"
+    )
+    val contactRise by animateFloatAsState(
+        targetValue = if (contactVisible) 0f else 24f,
+        animationSpec = tween(durationMillis = 550),
+        label = "contactRise"
+    )
     fun refreshPerms() {
         permStates = OnboardingPermissions.checkAll(context)
     }
@@ -1711,6 +1813,70 @@ private fun AboutPage(
                         textAlign = TextAlign.Center
                 )
                 HorizontalDivider(color = border)
+                // App icon: tap one to set it as the launcher
+                // icon. Default (white) or Black. The selected
+                // one scales up slightly and gets a bold border.
+                Text(
+                        text = "App icon",
+                        fontSize = fHead,
+                        fontWeight = FontWeight.Bold,
+                        color = onPageColor
+                )
+                Row(
+                        horizontalArrangement = Arrangement.spacedBy(dlgGap),
+                        verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(false to "Default", true to "Black").forEach { (black, label) ->
+                        val selected = blackIconSelected == black
+                        val optionScale by animateFloatAsState(
+                            targetValue = if (selected) 1.06f else 1f,
+                            animationSpec = tween(durationMillis = 250),
+                            label = "iconOptionScale"
+                        )
+                        val optionBorder by animateDpAsState(
+                            targetValue = if (selected) screenMin * 0.008f else 1.dp,
+                            animationSpec = tween(durationMillis = 250),
+                            label = "iconOptionBorder"
+                        )
+                        Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(dlgGapSm),
+                                modifier = Modifier
+                                        .graphicsLayer {
+                                            scaleX = optionScale
+                                            scaleY = optionScale
+                                        }
+                                        .clip(RoundedCornerShape(dlgCornerSm))
+                                        .border(
+                                            optionBorder,
+                                            if (selected) onPageColor else border,
+                                            RoundedCornerShape(dlgCornerSm)
+                                        )
+                                        .clickable { setAppIcon(black) }
+                                        .padding(dlgGapSm)
+                        ) {
+                            AppIconPreview(black = black, size = dlgIcon)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (selected) {
+                                    Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = onPageColor,
+                                            modifier = Modifier.size(dlgIconXs)
+                                    )
+                                    Spacer(modifier = Modifier.width(dlgGapSm / 2))
+                                }
+                                Text(
+                                        text = label,
+                                        fontSize = fBtn,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = onPageColor
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = border)
                 // Permissions - the same list as the first-run
                 // introduction. A permission skipped there can be
                 // granted here instead. Tap Grant to open the
@@ -1791,45 +1957,96 @@ private fun AboutPage(
                     }
                 }
                 HorizontalDivider(color = border)
-                // Developer Contact: tap to open the website in the browser.
+                // Developer Contact: website + GitHub (Open
+                // Source). Both rows fade and rise in together.
                 Text(
                         text = "Developer Contact",
                         fontSize = fHead,
                         fontWeight = FontWeight.Bold,
                         color = onPageColor
                 )
-                Row(
+                Column(
                         modifier = Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(dlgCornerSm))
-                                .border(1.dp, border, RoundedCornerShape(dlgCornerSm))
-                                .clickable {
-                                    try {
-                                        context.startActivity(
-                                                Intent(
-                                                        Intent.ACTION_VIEW,
-                                                        Uri.parse(WEBSITE_URL)
-                                                )
-                                        )
-                                    } catch (_: Exception) {
-                                        Toast.makeText(context, "Could not open the website", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                                .padding(dlgGap),
-                        verticalAlignment = Alignment.CenterVertically
+                                .graphicsLayer {
+                                    alpha = contactAlpha
+                                    translationY = contactRise
+                                },
+                        verticalArrangement = Arrangement.spacedBy(dlgGapSm)
                 ) {
-                    Icon(
-                            Icons.Default.Language,
-                            contentDescription = null,
-                            tint = onPageColor,
-                            modifier = Modifier.size(dlgIconLg)
-                    )
-                    Spacer(modifier = Modifier.width(dlgGap))
-                    Text(
-                            text = WEBSITE_URL.removePrefix("https://"),
-                            fontSize = fBtn,
-                            fontWeight = FontWeight.SemiBold,
-                            color = onPageColor
-                    )
+                    Row(
+                            modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(dlgCornerSm))
+                                    .border(1.dp, border, RoundedCornerShape(dlgCornerSm))
+                                    .clickable {
+                                        try {
+                                            context.startActivity(
+                                                    Intent(
+                                                            Intent.ACTION_VIEW,
+                                                            Uri.parse(WEBSITE_URL)
+                                                    )
+                                            )
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, "Could not open the website", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    .padding(dlgGap),
+                            verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                                Icons.Default.Language,
+                                contentDescription = null,
+                                tint = onPageColor,
+                                modifier = Modifier.size(dlgIconLg)
+                        )
+                        Spacer(modifier = Modifier.width(dlgGap))
+                        Text(
+                                text = WEBSITE_URL.removePrefix("https://"),
+                                fontSize = fBtn,
+                                fontWeight = FontWeight.SemiBold,
+                                color = onPageColor
+                        )
+                    }
+                    // Open Source: GitHub icon + title + repo link.
+                    Row(
+                            modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(dlgCornerSm))
+                                    .border(1.dp, border, RoundedCornerShape(dlgCornerSm))
+                                    .clickable {
+                                        try {
+                                            context.startActivity(
+                                                    Intent(
+                                                            Intent.ACTION_VIEW,
+                                                            Uri.parse(GITHUB_URL)
+                                                    )
+                                            )
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, "Could not open GitHub", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    .padding(dlgGap),
+                            verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                                Icons.Default.Github,
+                                contentDescription = "GitHub",
+                                tint = onPageColor,
+                                modifier = Modifier.size(dlgIconLg)
+                        )
+                        Spacer(modifier = Modifier.width(dlgGap))
+                        Column {
+                            Text(
+                                    text = "Open Source",
+                                    fontSize = fBtn,
+                                    fontWeight = FontWeight.Bold,
+                                    color = onPageColor
+                            )
+                            Text(
+                                    text = GITHUB_URL.removePrefix("https://"),
+                                    fontSize = fSub,
+                                    color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -43,7 +43,15 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +69,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +90,7 @@ import com.calnyx.app.applock.AppLockService
 import com.calnyx.app.ball.FloatingBallService
 import com.calnyx.app.hardcore.OrientationGuard
 import com.calnyx.app.hardcore.OrientationService
+import com.calnyx.app.moan.BallAction
 import com.calnyx.app.moan.MoanControlPrefs
 
 @Composable
@@ -182,6 +192,17 @@ private fun ControlTab(
     var ballOn by remember { mutableStateOf(MoanControlPrefs.isBallEnabled(context)) }
     var ballOpacity by remember { mutableStateOf(MoanControlPrefs.getBallOpacity(context)) }
     var ballSize by remember { mutableStateOf(MoanControlPrefs.getBallSizeDp(context)) }
+    // Ball gestures: action per tap count + which row is open.
+    var singleTapAction by remember {
+        mutableStateOf(MoanControlPrefs.getBallAction(context, 1))
+    }
+    var doubleTapAction by remember {
+        mutableStateOf(MoanControlPrefs.getBallAction(context, 2))
+    }
+    var tripleTapAction by remember {
+        mutableStateOf(MoanControlPrefs.getBallAction(context, 3))
+    }
+    var expandedGesture by remember { mutableStateOf(0) }
     // The saved mode is the truth: OrientationService enforces
     // it everywhere (overlay + system setting), even if the
     // system setting alone differs. So the selected button is
@@ -469,11 +490,161 @@ private fun ControlTab(
                 ),
                 modifier = Modifier.fillMaxWidth().height(minDim * 0.067f)
             )
+            Spacer(modifier = Modifier.height(minDim * 0.011f))
             Text(
-                "Tap the ball to open the panel. Drag it to move.",
+                "Ball gestures",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = (minDim * 0.044f).value.sp
+            )
+            Text(
+                "Choose what each tap does. Drag the ball to move it.",
                 fontSize = (minDim * 0.036f).value.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            listOf(
+                Triple(1, "Single tap", singleTapAction),
+                Triple(2, "Double tap", doubleTapAction),
+                Triple(3, "Triple tap", tripleTapAction)
+            ).forEach { (tapCount, title, selectedAction) ->
+                val expanded = expandedGesture == tapCount
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (expanded) 180f else 0f,
+                    animationSpec = tween(durationMillis = 250),
+                    label = "gestureChevron"
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(minDim * 0.033f))
+                        .background(thumbBg.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                expandedGesture =
+                                    if (expanded) 0 else tapCount
+                            }
+                            .padding(
+                                horizontal = minDim * 0.033f,
+                                vertical = minDim * 0.028f
+                            )
+                    ) {
+                        // Tap-count dots: 1 / 2 / 3 filled circles.
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(minDim * 0.008f)
+                        ) {
+                            repeat(tapCount) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(minDim * 0.022f)
+                                        .clip(CircleShape)
+                                        .background(onPageColor)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(minDim * 0.028f))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                title,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = (minDim * 0.042f).value.sp,
+                                color = onPageColor
+                            )
+                            Text(
+                                selectedAction.label,
+                                fontSize = (minDim * 0.036f).value.sp,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            "\u25BE",
+                            fontSize = (minDim * 0.05f).value.sp,
+                            color = onPageColor,
+                            modifier = Modifier.rotate(chevronRotation)
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = expanded,
+                        enter = expandVertically(
+                            animationSpec = tween(durationMillis = 280)
+                        ) + fadeIn(
+                            animationSpec = tween(durationMillis = 280)
+                        ),
+                        exit = shrinkVertically(
+                            animationSpec = tween(durationMillis = 220)
+                        ) + fadeOut(
+                            animationSpec = tween(durationMillis = 220)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(
+                                    start = minDim * 0.033f,
+                                    end = minDim * 0.033f,
+                                    bottom = minDim * 0.022f
+                                )
+                        ) {
+                            BallAction.entries.forEach { action ->
+                                val isSelected = action == selectedAction
+                                Row(
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clip(
+                                            RoundedCornerShape(
+                                                minDim * 0.028f
+                                            )
+                                        )
+                                        .background(
+                                            if (isSelected) onPageColor
+                                            else Color.Transparent
+                                        )
+                                        .clickable {
+                                            MoanControlPrefs.setBallAction(
+                                                context, tapCount, action
+                                            )
+                                            when (tapCount) {
+                                                1 -> singleTapAction = action
+                                                2 -> doubleTapAction = action
+                                                else -> tripleTapAction = action
+                                            }
+                                            expandedGesture = 0
+                                        }
+                                        .padding(
+                                            horizontal = minDim * 0.028f,
+                                            vertical = minDim * 0.022f
+                                        )
+                                ) {
+                                    Text(
+                                        action.label,
+                                        fontSize = (minDim * 0.042f).value.sp,
+                                        fontWeight = if (isSelected) {
+                                            FontWeight.Bold
+                                        } else {
+                                            FontWeight.Medium
+                                        },
+                                        color = if (isSelected) {
+                                            colorScheme.background
+                                        } else {
+                                            onPageColor
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isSelected) {
+                                        Text(
+                                            "\u2713",
+                                            fontSize = (minDim * 0.045f).value.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colorScheme.background
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
         Spacer(modifier = Modifier.height(minDim * 0.022f))

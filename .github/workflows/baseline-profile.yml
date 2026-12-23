@@ -1,0 +1,62 @@
+name: Generate Baseline Profile
+
+# Manual only: Actions tab -> Generate Baseline Profile -> Run workflow.
+# Generates the real Baseline Profile on a Gradle Managed Device
+# emulator (no phone, no USB) and commits it back to this branch,
+# so the next ./release.sh build merges it into the APK.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: baseline-profile
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Generate Baseline Profile
+        run: ./gradlew :app:generateBaselineProfile -PciBaselineProfile --stacktrace
+
+      - name: Verify a real profile was generated
+        run: |
+          profile_dir="app/src/main/generated/baselineProfiles"
+          if [ ! -d "$profile_dir" ] || [ -z "$(find "$profile_dir" -type f -size +0c -print -quit)" ]; then
+            echo "::error::No non-empty Baseline Profile was generated; nothing will be committed."
+            exit 1
+          fi
+          find "$profile_dir" -type f -exec wc -l {} +
+
+      - name: Commit the generated profile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/generated/baselineProfiles
+          if git diff --cached --quiet; then
+            echo "Profile unchanged, nothing to commit."
+            exit 0
+          fi
+          git commit -m "Update Baseline Profile (generated on CI)"
+          git push

@@ -5,6 +5,26 @@ package com.calnyx.app.moan
 
 import android.content.Context
 
+// What a ball tap gesture does. Assigned per tap count
+// (single / double / triple) in Hardcore > Floating Ball.
+enum class BallAction(val id: String, val label: String) {
+    PANEL("panel", "Open panel"),
+    PASTE("paste", "Paste clipboard"),
+    SCREENSHOT("screenshot", "Screenshot"),
+    TORCH("torch", "Flashlight on/off"),
+    POWER("power", "Power menu"),
+    LOCK("lock", "Lock screen"),
+    BACK("back", "Back"),
+    HOME("home", "Home"),
+    RECENTS("recents", "Recent apps"),
+    NONE("none", "Do nothing");
+
+    companion object {
+        fun fromId(id: String?, fallback: BallAction): BallAction =
+            entries.firstOrNull { it.id == id } ?: fallback
+    }
+}
+
 object MoanControlPrefs {
 
     private const val PREFS = "moan_control_prefs"
@@ -16,6 +36,9 @@ object MoanControlPrefs {
     private const val KEY_BALL_TUCKED = "ball_tucked"
     private const val KEY_ORIENTATION = "orientation_mode"
     private const val KEY_TORCH_ON = "torch_on"
+    private const val KEY_BALL_SINGLE_TAP = "ball_single_tap"
+    private const val KEY_BALL_DOUBLE_TAP = "ball_double_tap"
+    private const val KEY_BALL_TRIPLE_TAP = "ball_triple_tap"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -94,5 +117,33 @@ object MoanControlPrefs {
 
     fun setTorchOn(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_TORCH_ON, on).apply()
+    }
+
+    // Ball gestures: which action each tap count runs.
+    // Defaults keep the old behaviour: single = panel,
+    // double = paste clipboard, triple = nothing.
+    fun getBallAction(context: Context, tapCount: Int): BallAction =
+        when (tapCount) {
+            1 -> BallAction.fromId(
+                prefs(context).getString(KEY_BALL_SINGLE_TAP, null),
+                BallAction.PANEL
+            )
+            2 -> BallAction.fromId(
+                prefs(context).getString(KEY_BALL_DOUBLE_TAP, null),
+                BallAction.PASTE
+            )
+            else -> BallAction.fromId(
+                prefs(context).getString(KEY_BALL_TRIPLE_TAP, null),
+                BallAction.NONE
+            )
+        }
+
+    fun setBallAction(context: Context, tapCount: Int, action: BallAction) {
+        val key = when (tapCount) {
+            1 -> KEY_BALL_SINGLE_TAP
+            2 -> KEY_BALL_DOUBLE_TAP
+            else -> KEY_BALL_TRIPLE_TAP
+        }
+        prefs(context).edit().putString(key, action.id).apply()
     }
 }

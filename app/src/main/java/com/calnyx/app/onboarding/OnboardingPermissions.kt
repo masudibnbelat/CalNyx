@@ -11,8 +11,10 @@
 // Where the list comes from: the app's AndroidManifest (FULL version).
 // Only permissions the user can actually grant are listed here:
 //  - Runtime permissions (system dialog): Camera, Microphone
-//    (sound in Spy videos), Media (photos / videos / audio,
-//    Android 13+), Notifications (Android 13+).
+//    (sound in Spy videos). Media and Notifications were removed
+//    2026-12-23: Black Hole imports through the system picker
+//    (no media permission needed) and foreground services run
+//    without the notification grant.
 //  - Special settings (a system screen opens): Display over other
 //    apps (floating ball), Modify system settings (orientation lock),
 //    Do Not Disturb access (Silent mode), Accessibility (App Lock,
@@ -47,7 +49,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.material.icons.Icons
@@ -56,9 +57,7 @@ import com.calnyx.app.icons.BatteryChargingFull
 import com.calnyx.app.icons.CameraAlt
 import com.calnyx.app.icons.Layers
 import com.calnyx.app.icons.Mic
-import androidx.compose.material.icons.filled.Notifications
 import com.calnyx.app.icons.NotificationsOff
-import com.calnyx.app.icons.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import com.calnyx.app.icons.SystemUpdate
 import com.calnyx.app.icons.VisibilityOff
@@ -112,34 +111,6 @@ object OnboardingPermissions {
             icon = Icons.Default.Mic,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.RECORD_AUDIO)
-        ),
-        AppPermission(
-            id = "media",
-            title = "Photos, videos & audio",
-            description = "Add photos, videos, documents and audio to the hidden Black Hole vault.",
-            icon = Icons.Default.PhotoLibrary,
-            kind = PermissionKind.RUNTIME,
-            runtimePermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                listOf(
-                    Manifest.permission.READ_MEDIA_IMAGES,
-                    Manifest.permission.READ_MEDIA_VIDEO,
-                    Manifest.permission.READ_MEDIA_AUDIO
-                )
-            } else {
-                emptyList()
-            }
-        ),
-        AppPermission(
-            id = "notifications",
-            title = "Notifications",
-            description = "Shows the recording and clipboard status while CalNyx works in the background.",
-            icon = Icons.Default.Notifications,
-            kind = PermissionKind.RUNTIME,
-            runtimePermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                listOf(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                emptyList()
-            }
         ),
         AppPermission(
             id = "notification_access",
@@ -223,7 +194,7 @@ object OnboardingPermissions {
     fun isGranted(context: Context, permission: AppPermission): Boolean {
         return try {
             when (permission.id) {
-                "camera", "microphone", "media", "notifications" -> {
+                "camera", "microphone" -> {
                     if (permission.runtimePermissions.isEmpty()) true
                     else permission.runtimePermissions.all {
                         ContextCompat.checkSelfPermission(context, it) ==

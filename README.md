@@ -55,6 +55,13 @@ temporarily turn off Play Store → profile → Play Protect → gear →
   floating ball.
 - **Network** — network switcher and Open in WhatsApp.
 - **Floating ball** — a small ball over other apps that opens a quick panel.
+  Single, double and triple tap can each be assigned an action in
+  Hardcore > Floating Ball > Ball gestures (open panel, paste
+  clipboard, screenshot, flashlight, power menu, lock screen, Back,
+  Home, recent apps, or nothing). Defaults: single tap opens the
+  panel, double tap pastes the clipboard into the focused text
+  field, triple tap does nothing. Paste and the system actions need
+  Accessibility on, same as App Lock.
 - Dark / light theme, remembered between launches.
 - Manual update check from the menu (never automatic on launch).
 
@@ -68,8 +75,6 @@ Nothing is asked on first open. A feature asks only when you use it:
 | Permission | Asked when | Why |
 |---|---|---|
 | Camera, Microphone | First Third Eye recording | Record video, with sound if you allow it |
-| Notifications | First recording (Android 13+) | Show the recording status |
-| Photos, videos & audio | From About, if you grant it | Find and remove originals when moving files into the vault |
 | Display over other apps | Turning the floating ball on | Show the ball over other apps |
 | Accessibility | Setting up App Lock | Detect a locked app opening |
 | Notification access | Setting up App Lock | Hide locked apps' notifications |
@@ -80,8 +85,11 @@ Nothing is asked on first open. A feature asks only when you use it:
 
 The full list, with Grant buttons, is in **About this app** in the menu.
 Unused permissions (Vibrate, Read phone state, data-sync foreground
-service, network state, modify audio settings) were removed from the
-manifest in December 2026.
+service, network state, modify audio settings, Notifications, and
+Photos/videos/audio) were removed from the manifest in December 2026.
+Black Hole imports through the system picker, which needs no media
+permission, and background services run without the notification
+grant.
 
 ## First open
 
@@ -91,9 +99,12 @@ feature that needs them is used.
 
 ## App icon
 
-Four black rounded squares (**−**, **×**, **+**, **=**) on white, at
+Four black circles with white **−**, **×**, **+**, **=** symbols on white, at
 medium size with empty space around them inside the adaptive-icon safe
-zone, with matching legacy and round icons for every density.
+zone, with matching legacy and round icons for every density. A black
+version (white circles on black) is built in too: tap **App icon** in
+About (the **i** button) to switch the launcher icon between Default
+and Black.
 
 ## Build
 
@@ -112,9 +123,14 @@ See `RELEASE.md` and `release.sh` for the release flow.
 
 ### Baseline Profile
 
-The `:baselineprofile` module generates the real Baseline Profile on a
-connected phone (Android 13+ needs no root). With the phone connected
-by USB and USB debugging on:
+The `:baselineprofile` module generates the real Baseline Profile.
+No phone or USB is needed: run the **Generate Baseline Profile**
+workflow manually from the GitHub Actions tab and it generates the
+profile on an emulator and commits it back to the branch. Pull after
+it finishes, then release as usual.
+
+It can also be generated on a connected phone (Android 13+ needs no
+root) with USB debugging on:
 
 ```bash
 ./gradlew :app:generateBaselineProfile

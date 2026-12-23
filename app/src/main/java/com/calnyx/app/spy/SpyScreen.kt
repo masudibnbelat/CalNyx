@@ -447,17 +447,12 @@ fun SpyScreen(
                 "Microphone permission was not given - this video will have no sound."
             }
         } else {
-            // Notifications ride along on Android 13+ so the
-            // recording status notification can show; denied is
-            // fine, recording still runs.
-            val toAsk = mutableListOf(
-                Manifest.permission.CAMERA,
-                Manifest.permission.RECORD_AUDIO
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.RECORD_AUDIO
+                )
             )
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                toAsk.add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            permissionLauncher.launch(toAsk.toTypedArray())
         }
     }
 
