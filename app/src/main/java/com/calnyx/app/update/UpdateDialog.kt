@@ -194,6 +194,8 @@ fun UpdateDialog(
                 )
             is AppUpdateManager.AutoUpdateState.Ready ->
                 state = UpdateUiState.Ready(auto.info, auto.file)
+            is AppUpdateManager.AutoUpdateState.Failed ->
+                state = UpdateUiState.Failed(auto.message)
             else -> Unit
         }
     }

@@ -207,18 +207,48 @@ object AppUpdateManager {
         file
     }
 
-    // The already-downloaded APK for this update, if a complete
-    // copy is in the cache (size must match when GitHub told us).
+    // The already-downloaded APK for this update, if a valid
+    // complete copy is in the cache. An old corrupt or partial
+    // file is deleted here, never handed to the installer
+    // (that is the "problem parsing the package" error).
     fun downloadedApk(context: Context, info: UpdateInfo): File? {
         val file = File(
             File(context.cacheDir, "updates"),
             "CalNyx-${info.version}.apk"
         )
-        if (!file.exists() || file.length() == 0L) return null
-        if (info.sizeBytes > 0 && file.length() != info.sizeBytes) {
+        if (!file.exists()) return null
+        if (!isValidApk(context, file, info)) {
+            file.delete()
             return null
         }
         return file
+    }
+
+    // A downloaded file is only an update if it really is a
+    // complete CalNyx APK: right size (when GitHub told us),
+    // ZIP magic, and Android itself can parse it as this app.
+    fun isValidApk(context: Context, file: File, info: UpdateInfo): Boolean {
+        if (!file.exists() || file.length() == 0L) return false
+        if (info.sizeBytes > 0 && file.length() != info.sizeBytes) {
+            return false
+        }
+        try {
+            file.inputStream().use { input ->
+                if (input.read() != 'P'.code || input.read() != 'K'.code) {
+                    return false
+                }
+            }
+        } catch (_: Exception) {
+            return false
+        }
+        val archive = try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(file.path, 0)
+        } catch (_: Exception) {
+            null
+        }
+        return archive != null &&
+            archive.packageName == context.packageName
     }
 
     // AUTO UPDATE (2026-12-23): check in the background and
@@ -236,6 +266,7 @@ object AppUpdateManager {
         data class Ready(
             val info: UpdateInfo, val file: File
         ) : AutoUpdateState
+        data class Failed(val message: String) : AutoUpdateState
     }
 
     private val _autoState =
@@ -281,15 +312,29 @@ object AppUpdateManager {
         }
         val appContext = context.applicationContext
         autoJob = autoScope.launch {
-            _autoState.value = AutoUpdateState.Downloading(info, 0f)
-            try {
-                val file = downloadApk(appContext, info) { progress ->
-                    _autoState.value =
-                        AutoUpdateState.Downloading(info, progress)
+            // Two attempts: a corrupt/incomplete download is
+            // deleted and fetched again, never installed.
+            repeat(2) { attempt ->
+                _autoState.value = AutoUpdateState.Downloading(info, 0f)
+                try {
+                    val file = downloadApk(appContext, info) { progress ->
+                        _autoState.value =
+                            AutoUpdateState.Downloading(info, progress)
+                    }
+                    if (isValidApk(appContext, file, info)) {
+                        _autoState.value =
+                            AutoUpdateState.Ready(info, file)
+                        return@launch
+                    }
+                    file.delete()
+                } catch (_: Exception) {
                 }
-                _autoState.value = AutoUpdateState.Ready(info, file)
-            } catch (_: Exception) {
-                _autoState.value = AutoUpdateState.Idle
+                if (attempt == 1) {
+                    _autoState.value = AutoUpdateState.Failed(
+                        "Downloaded file was incomplete. " +
+                            "Check the connection and retry."
+                    )
+                }
             }
         }
     }
