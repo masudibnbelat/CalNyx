@@ -81,7 +81,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -167,6 +170,7 @@ private data class PendingDelete(
     val alreadyDeleted: Int
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BlackHoleScreen(
     onBack: () -> Unit,
@@ -237,8 +241,14 @@ fun BlackHoleScreen(
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var refreshKey by remember { mutableStateOf(0) }
     var pendingImportCategory by remember { mutableStateOf<BlackHoleCategory?>(null) }
+    // MEDIA MANAGER (2026-12-23): Add opens the gallery-like
+    // manager for that category; null = manager closed.
+    var managerCategory by remember { mutableStateOf<BlackHoleCategory?>(null) }
 
     var actionFile by remember { mutableStateOf<File?>(null) }
+    // In-app preview (2026-12-23): tap opens preview inside
+    // Black Hole; long-press opens the action sheet.
+    var previewFile by remember { mutableStateOf<File?>(null) }
     // OPENFIX 3: real progress 0f..1f for the "Importing..." bar
     // (null = no import running). While non-null the Add button is
     // disabled and a second picker result is ignored, so one tap
@@ -312,11 +322,14 @@ fun BlackHoleScreen(
         // composition - a directory scan + sort on the main
         // thread on every recomposition (2026-12-22).
         val (counts, cover) = withContext(Dispatchers.IO) {
-            val lists = BlackHoleCategory.entries.associateWith {
-                BlackHoleManager.listFiles(context, it)
+            // Counts are name-only scans now; only Photos is
+            // listed fully, for the card cover.
+            val counts = BlackHoleCategory.entries.associateWith {
+                BlackHoleManager.countFiles(context, it)
             }
-            lists.mapValues { it.value.size } to
-                lists[BlackHoleCategory.PHOTOS]?.firstOrNull()
+            counts to BlackHoleManager
+                .listFiles(context, BlackHoleCategory.PHOTOS)
+                .firstOrNull()
         }
         folderCounts = counts
         firstPhoto = cover
@@ -387,16 +400,51 @@ fun BlackHoleScreen(
     // একটাই delete-confirm ডায়ালগ আসে।
     // OPENFIX 3: an import already running ignores a second picker
     // result, and the progress bar shows the real % while it runs.
-    val pickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
-        // IMPORT FIX: the picker is closed (picked or cancelled) —
-        // clear the guard FIRST, before anything can return early.
-        BlackHolePickerGuard.end()
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        if (importingProgress != null) return@rememberLauncherForActivityResult
-        val cat = pendingImportCategory ?: selectedCategory
-            ?: return@rememberLauncherForActivityResult
+    fun deleteOriginals(confirms: List<Uri>, retries: List<Uri>) {
+        if (confirms.isNotEmpty()) {
+            val sender = BlackHoleManager
+                .createDeleteRequestSender(context, confirms)
+            if (sender != null) {
+                pendingSystemDeleteUris = confirms
+                pendingRetryDeleteUris = retries
+                BlackHolePickerGuard.begin()
+                systemDeleteLauncher.launch(
+                    IntentSenderRequest.Builder(sender).build()
+                )
+                return
+            }
+        }
+        val all = confirms + retries
+        if (all.isEmpty()) {
+            Toast.makeText(
+                context, "Saved to Black Hole ✓", Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        scope.launch {
+            var okCount = 0
+            for (uri in all) {
+                if (BlackHoleManager.retryDelete(context, uri) ||
+                    !BlackHoleManager.mediaUriExists(context, uri)
+                ) okCount++
+            }
+            Toast.makeText(
+                context,
+                if (okCount == all.size) {
+                    "Removed from phone storage ✓"
+                } else {
+                    "Removed $okCount of ${all.size} — " +
+                        "please delete the rest yourself"
+                },
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    // Shared import for the system picker AND the media
+    // manager: same progress, originals auto-removed after.
+    fun importUris(uris: List<Uri>, cat: BlackHoleCategory) {
+        if (uris.isEmpty() || importingProgress != null) return
         scope.launch {
             importingProgress = 0f
             importingCount = 0 to uris.size
@@ -427,15 +475,28 @@ fun BlackHoleScreen(
                 if (failed > 0) {
                     Toast.makeText(context, "$failed file(s) could not be imported", Toast.LENGTH_LONG).show()
                 }
-                // Import successful — now ask user about deleting originals
                 if (importedNames.isNotEmpty()) {
-                    pendingDelete = PendingDelete(importedNames, confirmUris, retryUris, alreadyDeleted)
+                    // AUTO-REMOVE (2026-12-23): originals leave
+                    // the phone storage right away - no app
+                    // dialog. Android itself shows one consent
+                    // dialog for the batch; that one cannot be
+                    // skipped for other apps' files.
+                    deleteOriginals(confirmUris, retryUris)
                 }
             } finally {
                 importingProgress = null
                 importingCount = null
             }
         }
+    }
+
+    val pickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        BlackHolePickerGuard.end()
+        val cat = pendingImportCategory ?: selectedCategory
+            ?: return@rememberLauncherForActivityResult
+        importUris(uris, cat)
     }
 
     val category = selectedCategory
@@ -445,6 +506,39 @@ fun BlackHoleScreen(
     // so floating / split / mini / landscape all stay unbroken.
     // (dp values here are only size-class THRESHOLDS - comparisons,
     // not sizes.)
+    // PREVIEW overlay: full page over Black Hole.
+    val preview = previewFile
+    val previewCat = selectedCategory
+    if (preview != null && previewCat != null) {
+        BlackHolePreviewScreen(
+            file = preview,
+            category = previewCat,
+            onClose = { previewFile = null },
+            onOpenExternal = { openFile(preview) }
+        )
+        return
+    }
+
+    // MEDIA MANAGER overlay: full page over Black Hole.
+    val managerCat = managerCategory
+    if (managerCat != null) {
+        MediaManagerScreen(
+            category = managerCat,
+            onClose = { managerCategory = null },
+            onBrowseFiles = {
+                managerCategory = null
+                pendingImportCategory = managerCat
+                BlackHolePickerGuard.begin()
+                pickerLauncher.launch(managerCat.pickerMime)
+            },
+            onAdd = { uris ->
+                managerCategory = null
+                importUris(uris, managerCat)
+            }
+        )
+        return
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val windowW = maxWidth
         val windowH = maxHeight
@@ -758,13 +852,9 @@ fun BlackHoleScreen(
                             // no double-tap = no duplicate file.
                             enabled = importingProgress == null,
                             onClick = {
-                                pendingImportCategory = category
-                                // IMPORT FIX: the picker is a separate
-                                // activity — CalNyx goes ON_STOP while it
-                                // is open. Set the guard so NavGraph's
-                                // privacy close does NOT pop the blackhole.
-                                BlackHolePickerGuard.begin()
-                                pickerLauncher.launch(category.pickerMime)
+                                // MEDIA MANAGER: gallery-like view
+                                // of the phone's files by album.
+                                managerCategory = category
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -827,7 +917,10 @@ fun BlackHoleScreen(
                                             // (same lesson as App Lock rows).
                                             .clip(RoundedCornerShape(cardCornerSm))
                                             .background(cardBg)
-                                            .clickable { actionFile = f },
+                                            .combinedClickable(
+                                                onClick = { previewFile = f },
+                                                onLongClick = { actionFile = f }
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (category == BlackHoleCategory.PHOTOS) {
@@ -865,7 +958,10 @@ fun BlackHoleScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(cardCornerSm))
                                             .background(cardBg)
-                                            .clickable { actionFile = f }
+                                            .combinedClickable(
+                                                onClick = { previewFile = f },
+                                                onLongClick = { actionFile = f }
+                                            )
                                             .padding(listRowPad),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -1162,7 +1258,13 @@ fun BlackHoleScreen(
                         shape = RoundedCornerShape(cardCorner),
                         colors = inputColors,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                cardBorderColor,
+                                RoundedCornerShape(cardCorner)
+                            )
                     )
                 },
                 confirmButton = {
@@ -1313,6 +1415,11 @@ fun BlackHoleScreen(
                                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .border(
+                                            1.dp,
+                                            cardBorderColor,
+                                            RoundedCornerShape(cardCorner)
+                                        )
                                         .height((windowH * 0.07f).coerceAtLeast(minDim * 0.14f))
                                 )
                                 TextField(
@@ -1338,6 +1445,11 @@ fun BlackHoleScreen(
                                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = folderNameFont),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .border(
+                                            1.dp,
+                                            cardBorderColor,
+                                            RoundedCornerShape(cardCorner)
+                                        )
                                         .height((windowH * 0.07f).coerceAtLeast(minDim * 0.14f))
                                 )
                                 // Screen protection: optional on/off,
@@ -1437,12 +1549,18 @@ fun BlackHoleScreen(
 // Thumbnail memory cache (2026-12-21): scrolling back over the
 // grid no longer decrypts + decodes the same thumbnail again.
 // Keyed by path + size + modified time, capped at ~8 MB.
+// At most 4 thumbnail decodes at once: a fast scroll used to
+// fire dozens of parallel decodes and jank the grid.
+private val thumbSemaphore = kotlinx.coroutines.sync.Semaphore(4)
+
 private object BlackHoleThumbCache {
     private val cache = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
-    private fun key(file: File): String =
-        file.absolutePath + "|" + file.length() + "|" + file.lastModified()
+    // Path only: length()/lastModified() here were two stat
+    // calls on the main thread for every grid item, every
+    // recomposition. Import/delete/rename drop the cache.
+    private fun key(file: File): String = file.absolutePath
     fun get(file: File): Bitmap? = cache.get(key(file))
     fun put(file: File, bitmap: Bitmap) { cache.put(key(file), bitmap) }
 }
@@ -1452,7 +1570,12 @@ private fun BlackHolePhotoThumbnail(file: File, modifier: Modifier = Modifier) {
     var bitmap by remember(file) { mutableStateOf(BlackHoleThumbCache.get(file)) }
     LaunchedEffect(file) {
         if (bitmap == null) {
-            val decoded = withContext(Dispatchers.IO) { decodeSampled(file, 256) }
+            val decoded = withContext(Dispatchers.IO) {
+                thumbSemaphore.acquire()
+                try { decodeSampled(file, 256) } finally {
+                    thumbSemaphore.release()
+                }
+            }
             if (decoded != null) BlackHoleThumbCache.put(file, decoded)
             bitmap = decoded
         }

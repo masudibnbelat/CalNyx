@@ -245,13 +245,40 @@ object BlackHoleManager {
         return newRoot
     }
 
+    // Directory setup runs once per process, not on every
+    // list/import call (exists() is a stat each time).
+    private val readyDirs = mutableSetOf<String>()
+
     fun blackHoleDir(context: Context, category: BlackHoleCategory): File {
         val root = blackHoleRoot(context)
         val dir = File(root, category.folder)
-        if (!dir.exists()) dir.mkdirs()
-        val nomedia = File(root, ".nomedia")
-        if (!nomedia.exists()) try { nomedia.createNewFile() } catch (_: Exception) {}
+        if (readyDirs.add(dir.absolutePath)) {
+            if (!dir.exists()) dir.mkdirs()
+            val nomedia = File(root, ".nomedia")
+            if (!nomedia.exists()) {
+                try { nomedia.createNewFile() } catch (_: Exception) {}
+            }
+        }
         return dir
+    }
+
+    // Fast count for the overview cards: names only, no sort,
+    // no per-file stat. Stale .tmp files are cleaned here too.
+    fun countFiles(context: Context, category: BlackHoleCategory): Int {
+        val names = blackHoleDir(context, category).list()
+            ?: return 0
+        var count = 0
+        for (name in names) {
+            if (name.endsWith(".tmp")) {
+                try {
+                    File(blackHoleDir(context, category), name).delete()
+                } catch (_: Exception) {
+                }
+            } else {
+                count++
+            }
+        }
+        return count
     }
 
     // OPENFIX 3: ".tmp" files and 0-byte files are NEVER listed.
@@ -270,9 +297,17 @@ object BlackHoleManager {
         }
         // lastModified() is a stat call: read it once per file
         // instead of once per sort comparison.
+        // One pass: length + lastModified read once per file.
         return all
-            .filter { !it.name.endsWith(".tmp") && it.length() > 0 }
-            .map { it to it.lastModified() }
+            .mapNotNull { file ->
+                if (file.name.endsWith(".tmp")) {
+                    null
+                } else {
+                    val length = file.length()
+                    if (length > 0) file to file.lastModified()
+                    else null
+                }
+            }
             .sortedByDescending { it.second }
             .map { it.first }
     }

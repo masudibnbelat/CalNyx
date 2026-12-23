@@ -49,12 +49,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.material.icons.Icons
 import com.calnyx.app.icons.AccessibilityNew
 import com.calnyx.app.icons.BatteryChargingFull
 import com.calnyx.app.icons.CameraAlt
+import com.calnyx.app.icons.Image
 import com.calnyx.app.icons.Layers
 import com.calnyx.app.icons.Mic
 import com.calnyx.app.icons.NotificationsOff
@@ -111,6 +113,22 @@ object OnboardingPermissions {
             icon = Icons.Default.Mic,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.RECORD_AUDIO)
+        ),
+        AppPermission(
+            id = "media",
+            title = "Media",
+            description = "Shows your photos, videos and audio by album in the Black Hole media manager, so you can pick what to hide.",
+            icon = Icons.Default.Image,
+            kind = PermissionKind.RUNTIME,
+            runtimePermissions = if (Build.VERSION.SDK_INT >= 33) {
+                listOf(
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VIDEO,
+                    Manifest.permission.READ_MEDIA_AUDIO
+                )
+            } else {
+                listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
         ),
         AppPermission(
             id = "notification_access",
