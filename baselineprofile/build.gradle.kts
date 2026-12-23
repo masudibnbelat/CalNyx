@@ -47,11 +47,17 @@ android {
     // profile be generated on an emulator there, no phone or
     // USB needed. Only used when -PciBaselineProfile is passed;
     // a local run still uses the connected phone.
-    testOptions.managedDevices.devices {
-        create<com.android.build.api.dsl.ManagedVirtualDevice>("pixel6Api33") {
-            device = "Pixel 6"
-            apiLevel = 33
-            systemImageSource = "aosp"
+    // AGP 9 removed the old devices { } container; the
+    // managed device is declared under localDevices now.
+    testOptions {
+        managedDevices {
+            localDevices {
+                create("pixel6Api33") {
+                    device = "Pixel 6"
+                    apiLevel = 33
+                    systemImageSource = "aosp"
+                }
+            }
         }
     }
 
