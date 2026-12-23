@@ -1587,7 +1587,7 @@ private fun AppIconPreview(variant: String, size: Dp) {
         else -> Color.Black
     }
     val symbol = if (variant == "black") Color.Black else Color.White
-    val block = size * 0.75f
+    val block = size * 0.66f
     val gap = block * -0.004f
     val dia = (block - gap) / 2
     Box(
