@@ -20,7 +20,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(
-                    PackageInstaller.EXTRA_INTENT
+                    Intent.EXTRA_INTENT
                 )
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 try {
