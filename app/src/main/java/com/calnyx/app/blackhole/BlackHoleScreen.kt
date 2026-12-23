@@ -134,7 +134,12 @@ import com.calnyx.app.blackhole.BlackHolePickerGuard
 import com.calnyx.app.blackhole.BlackHolePrefs
 import com.calnyx.app.applock.AppLockManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -333,6 +338,18 @@ fun BlackHoleScreen(
         }
         folderCounts = counts
         firstPhoto = cover
+        // Prewarm video thumbnails in background so the
+        // Videos folder opens with frames ready.
+        withContext(Dispatchers.IO) {
+            try {
+                BlackHoleManager.listFiles(
+                    context, BlackHoleCategory.VIDEOS
+                ).take(60).forEach { video ->
+                    BlackHoleOpener.videoThumbnail(context, video)
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     LaunchedEffect(selectedCategory, refreshKey) {
@@ -454,11 +471,25 @@ fun BlackHoleScreen(
             var alreadyDeleted = 0
             var failed = 0
             try {
-                uris.forEachIndexed { index, uri ->
-                    val result = BlackHoleManager.importUri(context, uri, cat) { p ->
-                        importingProgress = (index + p) / uris.size
-                    }
-                    importingCount = (index + 1) to uris.size
+                // Parallel import (2026-12-23): up to 3 copies
+                // at once; progress counts finished files.
+                val importSemaphore = Semaphore(3)
+                var doneCount = 0
+                val results = coroutineScope {
+                    uris.map { uri ->
+                        async(Dispatchers.IO) {
+                            importSemaphore.withPermit {
+                                uri to BlackHoleManager.importUri(
+                                    context, uri, cat
+                                ) { }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for ((uri, result) in results) {
+                    doneCount++
+                    importingProgress = doneCount.toFloat() / uris.size
+                    importingCount = doneCount to uris.size
                     if (result.blackHoleFile == null) {
                         failed++
                     } else {
@@ -1572,7 +1603,7 @@ private fun BlackHolePhotoThumbnail(file: File, modifier: Modifier = Modifier) {
         if (bitmap == null) {
             val decoded = withContext(Dispatchers.IO) {
                 thumbSemaphore.acquire()
-                try { decodeSampled(file, 256) } finally {
+                try { decodeSampled(file, 192) } finally {
                     thumbSemaphore.release()
                 }
             }

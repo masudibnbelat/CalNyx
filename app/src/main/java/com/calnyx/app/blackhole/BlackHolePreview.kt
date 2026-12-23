@@ -154,9 +154,14 @@ fun BlackHolePreviewScreen(
 private fun PhotoPreview(file: File) {
     var bitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(file) {
+        // Thumbnail first (instant), full size right after.
         bitmap = withContext(Dispatchers.IO) {
+            BlackHoleManager.decodeSampledBitmap(file, 256)
+        }
+        val full = withContext(Dispatchers.IO) {
             BlackHoleManager.decodeSampledBitmap(file, 1280)
         }
+        if (full != null) bitmap = full
     }
     val bmp = bitmap
     if (bmp == null) {
@@ -364,7 +369,7 @@ private fun PdfPreview(file: File) {
                     synchronized(renderer) {
                         try {
                             renderer.openPage(index).use { page ->
-                                val width = 1080
+                                val width = 900
                                 val height = (width.toFloat() *
                                     page.height / page.width)
                                     .toInt().coerceAtLeast(1)

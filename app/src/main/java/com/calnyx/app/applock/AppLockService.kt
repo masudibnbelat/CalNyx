@@ -902,7 +902,19 @@ class AppLockService : AccessibilityService() {
                 // side (a second onServiceConnected used to add
                 // another 1.2s chain on top of the first).
                 blockHandler.removeCallbacks(this)
-                blockHandler.postDelayed(this, 1200L)
+                // Adaptive poll (2026-12-23): with no locked
+                // apps only the self-guard needs checking, so
+                // poll slower and save battery.
+                val hasLocked = try {
+                    AppLockManager.getLockedPackages(
+                        this@AppLockService
+                    ).isNotEmpty()
+                } catch (_: Exception) {
+                    true
+                }
+                blockHandler.postDelayed(
+                    this, if (hasLocked) 1200L else 2500L
+                )
             }
         }
     }

@@ -51,6 +51,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -391,7 +392,7 @@ private suspend fun loadThumb(
     try {
         if (Build.VERSION.SDK_INT >= 29) {
             context.contentResolver.loadThumbnail(
-                item.uri, Size(256, 256), null
+                item.uri, Size(192, 192), null
             )
         } else if (category == BlackHoleCategory.PHOTOS) {
             context.contentResolver.openInputStream(item.uri)?.use {
@@ -479,6 +480,7 @@ fun MediaManagerScreen(
     }
     val totalFiles = albums?.sumOf { it.count }
     var selected by remember { mutableStateOf<Set<Uri>>(emptySet()) }
+    var searchQuery by remember { mutableStateOf("") }
 
     BackHandler {
         if (openAlbum != null) openAlbum = null else onClose()
@@ -544,6 +546,21 @@ fun MediaManagerScreen(
                     Text("Browse files", fontSize = bodyFont)
                 }
             }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = {
+                    Text(
+                        if (openAlbum == null) "Search folders"
+                        else "Search files",
+                        fontSize = bodyFont
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = pad)
+            )
+            Spacer(modifier = Modifier.height(gap))
 
             when {
                 !permissionGranted -> {
@@ -610,7 +627,7 @@ fun MediaManagerScreen(
                         horizontalArrangement = Arrangement.spacedBy(gap),
                         verticalArrangement = Arrangement.spacedBy(gap)
                     ) {
-                        items(albums!!, key = { it.name }) { albumInfo ->
+                        items(albums!!.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }, key = { it.name }) { albumInfo ->
                             val album = albumInfo.name
                             Column(
                                 modifier = Modifier
@@ -657,7 +674,12 @@ fun MediaManagerScreen(
                     }
                 }
                 else -> {
-                    val albumItems = albumItems!!
+                    val albumItems = albumItems!!.filter {
+                        searchQuery.isBlank() ||
+                            it.name.contains(
+                                searchQuery, ignoreCase = true
+                            )
+                    }
                     if (category == BlackHoleCategory.PHOTOS ||
                         category == BlackHoleCategory.VIDEOS
                     ) {
