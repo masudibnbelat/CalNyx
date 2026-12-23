@@ -296,13 +296,36 @@ object AppUpdateManager {
     // again: a running job or a ready download is kept.
     fun startBackgroundUpdate(context: Context) {
         if (autoJob?.isActive == true) return
-        if (_autoState.value is AutoUpdateState.Ready) return
+        // Always re-check, even with a ready download: a newer
+        // release may have come out since (the drawer showed
+        // v3.5.9 while v3.6.2 was already latest, 2026-12-23).
         val appContext = context.applicationContext
         autoJob = autoScope.launch {
-            _autoState.value = AutoUpdateState.Checking
+            val previous = _autoState.value
+            if (previous !is AutoUpdateState.Ready) {
+                _autoState.value = AutoUpdateState.Checking
+            }
             val info = checkForUpdate(appContext).getOrNull()
             if (info == null) {
-                _autoState.value = AutoUpdateState.Idle
+                // Up to date or check failed: keep a ready
+                // download only if it is still newer than the
+                // installed version, otherwise clear it.
+                val keep = previous is AutoUpdateState.Ready &&
+                    compareVersions(
+                        previous.info.version,
+                        currentVersion(appContext)
+                    ) > 0
+                _autoState.value = if (keep) {
+                    previous
+                } else {
+                    AutoUpdateState.Idle
+                }
+                return@launch
+            }
+            if (previous is AutoUpdateState.Ready &&
+                previous.info.version == info.version
+            ) {
+                _autoState.value = previous
                 return@launch
             }
             downloadInBackground(appContext, info)

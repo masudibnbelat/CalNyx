@@ -773,10 +773,21 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         delay(2500)
         AppUpdateManager.startBackgroundUpdate(context)
     }
+    // Re-check every time the drawer opens, so the footer
+    // never shows a stale "update available" version.
+    LaunchedEffect(drawerOpen) {
+        if (drawerOpen) {
+            AppUpdateManager.startBackgroundUpdate(context)
+        }
+    }
     // When the background download finishes, open the install
     // modal by itself (unless "Later" silenced this version).
     LaunchedEffect(Unit) {
         AppUpdateManager.autoState.collect { auto ->
+            if (auto is AppUpdateManager.AutoUpdateState.Downloading) {
+                latestVersion = auto.info.version
+                updateStatus = DrawerUpdateStatus.Available
+            }
             if (auto is AppUpdateManager.AutoUpdateState.Ready) {
                 latestVersion = auto.info.version
                 updateStatus = DrawerUpdateStatus.Available

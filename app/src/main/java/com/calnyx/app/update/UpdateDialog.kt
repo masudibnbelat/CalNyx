@@ -201,12 +201,12 @@ fun UpdateDialog(
     }
 
     fun check() {
-        // A background download is already running or done:
-        // show it (the effect above) instead of checking again.
+        // A background download is already running: show it
+        // (the effect above) instead of checking again. A
+        // ready download still re-checks, so a newer release
+        // that came out since is never missed.
         val auto = AppUpdateManager.autoState.value
-        if (auto is AppUpdateManager.AutoUpdateState.Downloading ||
-            auto is AppUpdateManager.AutoUpdateState.Ready
-        ) {
+        if (auto is AppUpdateManager.AutoUpdateState.Downloading) {
             return
         }
         state = UpdateUiState.Checking
