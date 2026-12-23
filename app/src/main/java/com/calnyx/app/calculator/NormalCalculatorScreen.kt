@@ -571,8 +571,11 @@ fun NormalCalculatorScreen(
                                 // SMALL GAPS (V5): horizontal 2% width, side padding 2%,
                                 // vertical gap 0.8% height - age define korte hobe, karon
                                 // niche cell/display hisabe egulo lagbe.
-                                val gapKeyH = screenW * 0.02f
-                                val padKeyH = screenW * 0.02f
+                                // Wider keys (2026-12-23): side padding and
+                                // column gap 2% -> 1.2% of width each, so
+                                // the buttons take the wasted space.
+                                val gapKeyH = screenW * 0.012f
+                                val padKeyH = screenW * 0.012f
                                 val gapKeyV = screenH * 0.006f
                                 // First row-er uporer halka faka (V7): height-er 0.8%.
                                 val topGapH = screenH * 0.008f
@@ -582,7 +585,7 @@ fun NormalCalculatorScreen(
                                 // dotsH = dots row-er mot height (height-er 2.5%).
                                 val dotsH = screenH * 0.025f
                                 val cellW = (screenW - padKeyH * 2f - gapKeyH * 3f) / 4f
-                                val keyCell = minOf(cellW, screenH * 0.102f)
+                                val keyCell = minOf(cellW, screenH * 0.108f)
                                 // Display height = baki height (cell*6 + 5 vertical gap + dots bad diye).
                                 val displayH = screenH - keyCell * 6f - gapKeyV * 5f - dotsH - topGapH
                                 val padDispH = if (isMiniWindow) screenW * 0.03f else screenW * 0.05f
@@ -2052,8 +2055,8 @@ private fun NRootKey(
                 contentAlignment = Alignment.Center
         ) {
                 val size = maxWidth.coerceAtMost(maxHeight)
-                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else CircleShape
-                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.size(size)
+                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else RoundedCornerShape(percent = 50)
+                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.width(maxWidth).height(size)
                 val rootFontSize = (size.value * 37f / 80f).sp
                 val degreeFontSize = (size.value * 37f / 80f * 0.52f).sp
                 val degreeInteraction = remember { MutableInteractionSource() }
@@ -2165,8 +2168,12 @@ private fun TopRoundKey(
                 // Ans 20sp ~25% cell. Cell joto boro/choto hok, glyph
                 // sei % -ei thakbe, tai shape nosto hobe na.
                 val size = maxWidth.coerceAtMost(maxHeight)
-                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else CircleShape // V14: radius = key-er 35%
-                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.size(size) // V13: ayotakar-e cell vore, gol-e square
+                // Wider keys (2026-12-23): the key fills the whole
+                // cell width (flexible %) as a soft oval instead
+                // of a circle, so no space is wasted between
+                // columns. Height stays the old circle size.
+                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else RoundedCornerShape(percent = 50)
+                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.width(maxWidth).height(size)
                 val pctFontSize = (size.value * fontSize / 80f).sp
                 val topInteraction = remember { MutableInteractionSource() }
                 // Smooth press feedback (scale + colour fade), like
@@ -2227,8 +2234,12 @@ private fun ScientificTextKey(
                 contentAlignment = Alignment.Center
         ) {
                 val size = maxWidth.coerceAtMost(maxHeight)
-                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else CircleShape // V14: radius = key-er 35%
-                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.size(size) // V13: ayotakar-e cell vore, gol-e square
+                // Wider keys (2026-12-23): the key fills the whole
+                // cell width (flexible %) as a soft oval instead
+                // of a circle, so no space is wasted between
+                // columns. Height stays the old circle size.
+                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else RoundedCornerShape(percent = 50)
+                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.width(maxWidth).height(size)
                 // % font: 24sp ~30% cell, 20sp (4+ char) ~25% cell.
                 val pctFontSize = if (text.length >= 4) (size.value * 0.25f * fontScale).sp
                         else (size.value * 0.30f * fontScale).sp
@@ -2303,8 +2314,12 @@ fun CalculatorButton(
                 contentAlignment = Alignment.Center
         ) {
                 val size = maxWidth.coerceAtMost(maxHeight)
-                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else CircleShape // V14: radius = key-er 35%
-                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.size(size) // V13: ayotakar-e cell vore, gol-e square
+                // Wider keys (2026-12-23): the key fills the whole
+                // cell width (flexible %) as a soft oval instead
+                // of a circle, so no space is wasted between
+                // columns. Height stays the old circle size.
+                val keyShape = if (rectangular) RoundedCornerShape(size * 0.35f) else RoundedCornerShape(percent = 50)
+                val sizeModifier = if (rectangular) Modifier.fillMaxSize() else Modifier.width(maxWidth).height(size)
                 val keyPressed by interactionSource.collectIsPressedAsState()
                 val keyPressScale by animateFloatAsState(
                         targetValue = if (keyPressed) 0.92f else 1f,

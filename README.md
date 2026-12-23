@@ -99,8 +99,8 @@ feature that needs them is used.
 
 ## App icon
 
-Four black circles with white **−**, **×**, **+**, **=** symbols on white, at
-medium size with empty space around them inside the adaptive-icon safe
+Four black circles with white **−**, **×**, **+**, **=** symbols on white,
+large with a little empty space around them inside the adaptive-icon safe
 zone, with matching legacy and round icons for every density. A black
 version (white circles on black) is built in too: tap **App icon** in
 About (the **i** button) to switch the launcher icon between Default

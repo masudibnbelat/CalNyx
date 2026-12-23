@@ -182,6 +182,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1531,13 +1532,13 @@ private fun TopBarCircleButton(
 // APP ICON PREVIEW: the two launcher icons drawn in Compose
 // (the real ones are adaptive-icon XML, which painterResource
 // cannot load). Default = black circles on white, Black =
-// white circles on black, medium size with empty space around.
+// white circles on black, large with a little empty space around.
 @Composable
 private fun AppIconPreview(black: Boolean, size: Dp) {
     val bg = if (black) Color.Black else Color.White
     val circle = if (black) Color.White else Color.Black
     val symbol = if (black) Color.Black else Color.White
-    val block = size * 0.58f
+    val block = size * 0.67f
     val gap = block * 0.045f
     val dia = (block - gap) / 2
     Box(
@@ -1570,117 +1571,47 @@ private fun AppIconPreview(black: Boolean, size: Dp) {
     }
 }
 
+// ABOUT PAGE (redesigned 2026-12-23): opened from the drawer's
+// i button. A hero card (icon, name, version pill, description,
+// Check for updates), then grouped cards - App icon, Permissions,
+// Developer Contact - each fading/rising in one after another.
+// All colours from the theme, all sizes % of screenMin.
 @Composable
 private fun AboutPage(
         appVersion: String,
         darkTheme: Boolean,
-        screenMin: Dp, // % base: screen-er choto dik (windowW/windowH theke)
+        screenMin: Dp,
         onClose: () -> Unit,
         onCheckUpdate: () -> Unit
 ) {
     val context = LocalContext.current
-    // All colours come from the theme (Color.kt) - see the note at
-    // the top of this file. darkTheme is kept only because the
-    // caller passes it; colours no longer depend on it.
     val colorScheme = MaterialTheme.colorScheme
     val cardBg = colorScheme.surfaceContainer
     val onPageColor = colorScheme.onBackground
     val border = colorScheme.outline
-    // % SIZES (2026-11-07): About dialog-e ar kono fixed dp/sp nei -
-    // sob screenMin-er %. Normal 360dp phone-e ager motoi dekhabe.
-    val dlgCorner = screenMin * 0.067f   // 24dp
-    val dlgCornerSm = screenMin * 0.044f // 16dp
-    val dlgPad = screenMin * 0.056f      // 20dp
-    val dlgGap = screenMin * 0.033f      // 12dp
-    val dlgGapSm = screenMin * 0.022f    // 8dp
-    val dlgIcon = screenMin * 0.20f      // 72dp
-    val dlgIconSm = screenMin * 0.10f    // 36dp
-    val dlgIconMd = screenMin * 0.061f   // 22dp
-    val dlgIconLg = screenMin * 0.067f   // 24dp
-    val dlgIconXs = screenMin * 0.056f   // 20dp
-    val dlgBtnH = screenMin * 0.133f     // 48dp
-    val dlgBtnHSm = screenMin * 0.122f   // 44dp
-    val fTitle = (screenMin.value * 0.061f).sp // 22sp
-    val fHead = (screenMin.value * 0.044f).sp  // 16sp
-    val fBtn = (screenMin.value * 0.042f).sp   // 15sp
-    val fBody = (screenMin.value * 0.039f).sp  // 14sp
-    val fSub = (screenMin.value * 0.036f).sp   // 13sp
-    // App icon WITHOUT painterResource: the launcher icon is
-    // an adaptive-icon XML and painterResource throws on it.
-    // PackageManager returns the real drawable (adaptive
-    // included); draw it into a bitmap once and show that.
-    // Null -> the Calculate icon fallback below.
-    val appIconBitmap = remember(context) {
-        try {
-            val drawable = context.packageManager.getApplicationIcon(context.applicationInfo)
-            val sizePx = 192
-            val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            drawable.setBounds(0, 0, sizePx, sizePx)
-            drawable.draw(canvas)
-            bitmap.asImageBitmap()
-        } catch (_: Exception) {
-            null
-        }
+    val muted = colorScheme.onSurfaceVariant
+    // % sizes (screenMin = smaller screen side).
+    val pad = screenMin * 0.056f        // 20dp
+    val gap = screenMin * 0.033f        // 12dp
+    val gapSm = screenMin * 0.022f      // 8dp
+    val corner = screenMin * 0.067f     // 24dp
+    val cornerSm = screenMin * 0.044f   // 16dp
+    val heroIcon = screenMin * 0.24f    // 86dp
+    val iconMd = screenMin * 0.061f     // 22dp
+    val iconLg = screenMin * 0.067f     // 24dp
+    val iconXs = screenMin * 0.056f     // 20dp
+    val badge = screenMin * 0.125f      // 45dp
+    val btnH = screenMin * 0.14f        // 50dp
+    val fTitle = (screenMin.value * 0.072f).sp  // 26sp
+    val fHead = (screenMin.value * 0.047f).sp   // 17sp
+    val fBtn = (screenMin.value * 0.042f).sp    // 15sp
+    val fBody = (screenMin.value * 0.039f).sp   // 14sp
+    val fSub = (screenMin.value * 0.036f).sp    // 13sp
+
+    // Permissions state, refreshed after grants and on resume.
+    var permStates by remember {
+        mutableStateOf(OnboardingPermissions.checkAll(context))
     }
-    // Permissions section state: same list as the introduction.
-    // Refreshed after every grant and every return from Settings.
-    var permStates by remember { mutableStateOf(OnboardingPermissions.checkAll(context)) }
-    // App icon choice: which launcher alias is enabled right now.
-    var blackIconSelected by remember {
-        mutableStateOf(
-            try {
-                context.packageManager.getComponentEnabledSetting(
-                    ComponentName(context.packageName, context.packageName + ".MainActivityBlack")
-                ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } catch (_: Exception) {
-                false
-            }
-        )
-    }
-    fun setAppIcon(black: Boolean) {
-        if (black == blackIconSelected) return
-        try {
-            val pm = context.packageManager
-            val chosen = ComponentName(
-                context.packageName,
-                context.packageName + if (black) ".MainActivityBlack" else ".MainActivityDefault"
-            )
-            val other = ComponentName(
-                context.packageName,
-                context.packageName + if (black) ".MainActivityDefault" else ".MainActivityBlack"
-            )
-            // Enable the chosen alias first so the launcher never
-            // sees zero icons, then disable the other one.
-            pm.setComponentEnabledSetting(
-                chosen,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP
-            )
-            pm.setComponentEnabledSetting(
-                other,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP
-            )
-            blackIconSelected = black
-            Toast.makeText(context, "App icon changed", Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
-            Toast.makeText(context, "Could not change the app icon", Toast.LENGTH_SHORT).show()
-        }
-    }
-    // Developer Contact entrance animation (fade + rise).
-    var contactVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { contactVisible = true }
-    val contactAlpha by animateFloatAsState(
-        targetValue = if (contactVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 550),
-        label = "contactAlpha"
-    )
-    val contactRise by animateFloatAsState(
-        targetValue = if (contactVisible) 0f else 24f,
-        animationSpec = tween(durationMillis = 550),
-        label = "contactRise"
-    )
     fun refreshPerms() {
         permStates = OnboardingPermissions.checkAll(context)
     }
@@ -1699,19 +1630,86 @@ private fun AboutPage(
         try {
             if (permission.kind == PermissionKind.RUNTIME) {
                 if (permission.runtimePermissions.isNotEmpty()) {
-                    aboutRuntimeLauncher.launch(permission.runtimePermissions.toTypedArray())
+                    aboutRuntimeLauncher.launch(
+                        permission.runtimePermissions.toTypedArray()
+                    )
                 } else {
                     refreshPerms()
                 }
             } else {
-                val intent = OnboardingPermissions.settingsIntent(context, permission)
+                val intent =
+                    OnboardingPermissions.settingsIntent(context, permission)
                 if (intent != null) context.startActivity(intent)
             }
         } catch (_: Exception) {
         }
     }
-    // FULL PAGE (2026-12-21): the i button opens About as a
-    // full-screen page with a back button, not a modal.
+
+    // App icon choice: which launcher alias is enabled right now.
+    var blackIconSelected by remember {
+        mutableStateOf(
+            try {
+                context.packageManager.getComponentEnabledSetting(
+                    ComponentName(
+                        context.packageName,
+                        context.packageName + ".MainActivityBlack"
+                    )
+                ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } catch (_: Exception) {
+                false
+            }
+        )
+    }
+    fun setAppIcon(black: Boolean) {
+        if (black == blackIconSelected) return
+        try {
+            val pm = context.packageManager
+            val chosen = ComponentName(
+                context.packageName,
+                context.packageName +
+                    if (black) ".MainActivityBlack"
+                    else ".MainActivityDefault"
+            )
+            val other = ComponentName(
+                context.packageName,
+                context.packageName +
+                    if (black) ".MainActivityDefault"
+                    else ".MainActivityBlack"
+            )
+            // Enable the chosen alias first so the launcher never
+            // sees zero icons, then disable the other one.
+            pm.setComponentEnabledSetting(
+                chosen,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            pm.setComponentEnabledSetting(
+                other,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            blackIconSelected = black
+            Toast.makeText(
+                context, "App icon changed", Toast.LENGTH_SHORT
+            ).show()
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                "Could not change the app icon",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    // Staggered entrance: hero, icon, permissions, contact.
+    var stage by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        for (next in 1..4) {
+            stage = next
+            delay(110)
+        }
+    }
+
     BackHandler { onClose() }
     Box(
             modifier = Modifier.fillMaxSize()
@@ -1722,7 +1720,7 @@ private fun AboutPage(
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                     modifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = dlgGapSm, vertical = dlgGapSm),
+                            .padding(horizontal = gapSm, vertical = gapSm),
                     verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onClose) {
@@ -1734,7 +1732,7 @@ private fun AboutPage(
                 }
                 Text(
                         text = "About",
-                        fontSize = fTitle,
+                        fontSize = (screenMin.value * 0.061f).sp,
                         fontWeight = FontWeight.Bold,
                         color = onPageColor
                 )
@@ -1742,316 +1740,588 @@ private fun AboutPage(
             Column(
                     modifier = Modifier.fillMaxWidth().weight(1f)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = dlgPad, vertical = dlgGap),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(dlgGap)
+                            .padding(horizontal = pad, vertical = gap),
+                    verticalArrangement = Arrangement.spacedBy(gap)
             ) {
-                // App icon + name + version.
-                if (appIconBitmap != null) {
-                    Image(
-                            bitmap = appIconBitmap,
-                            contentDescription = "CalNyx logo",
-                            modifier = Modifier.size(dlgIcon).clip(CircleShape)
-                    )
-                } else {
-                    Box(
-                            modifier = Modifier.size(dlgIcon)
-                                    .clip(CircleShape)
-                                    .background(onPageColor),
-                            contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                                Icons.Default.Calculate,
-                                contentDescription = "CalNyx logo",
-                                tint = cardBg,
-                                modifier = Modifier.size(dlgIconSm)
-                        )
-                    }
-                }
-                Text(
-                        text = "CalNyx",
-                        fontSize = fTitle,
-                        fontWeight = FontWeight.Bold,
-                        color = onPageColor
-                )
-                if (appVersion.isNotEmpty()) {
-                    Text(
-                            text = "Version $appVersion",
-                            fontSize = fSub,
-                            color = colorScheme.onSurfaceVariant
-                    )
-                }
-                // Update: opens the existing UpdateDialog.
-                Box(
-                        modifier = Modifier.fillMaxWidth().height(dlgBtnH)
-                                .clip(RoundedCornerShape(dlgCornerSm))
-                                .background(onPageColor)
-                                .clickable { onCheckUpdate() },
-                        contentAlignment = Alignment.Center
+                // ---------- HERO ----------
+                AnimatedVisibility(
+                    visible = stage >= 1,
+                    enter = fadeIn(tween(420)) +
+                        slideInVertically(tween(420)) { it / 6 }
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                                Icons.Default.Update,
-                                contentDescription = null,
-                                tint = cardBg,
-                                modifier = Modifier.size(dlgIconXs)
-                        )
-                        Spacer(modifier = Modifier.width(dlgGapSm))
-                        Text(
-                                text = "Check for updates",
-                                fontSize = fBtn,
-                                fontWeight = FontWeight.Bold,
-                                color = cardBg
-                        )
-                    }
-                }
-                // What the app is.
-                Text(
-                        text = "CalNyx is an all-in-one calculator for everyday use \u2014 Normal, Scientific, CalTape, Converter, Base System and ICT \u2014 with a hidden Black Hole vault for private photos, videos, documents and audio, an App Lock, Moan and Hardcore controls, a floating ball, Third Eye camera recording and a Clipboard history. Everything works offline and stays on this phone.",
-                        fontSize = fBody,
-                        color = onPageColor,
-                        textAlign = TextAlign.Center
-                )
-                HorizontalDivider(color = border)
-                // App icon: tap one to set it as the launcher
-                // icon. Default (white) or Black. The selected
-                // one scales up slightly and gets a bold border.
-                Text(
-                        text = "App icon",
-                        fontSize = fHead,
-                        fontWeight = FontWeight.Bold,
-                        color = onPageColor
-                )
-                Row(
-                        horizontalArrangement = Arrangement.spacedBy(dlgGap),
-                        verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf(false to "Default", true to "Black").forEach { (black, label) ->
-                        val selected = blackIconSelected == black
-                        val optionScale by animateFloatAsState(
-                            targetValue = if (selected) 1.06f else 1f,
-                            animationSpec = tween(durationMillis = 250),
-                            label = "iconOptionScale"
-                        )
-                        val optionBorder by animateDpAsState(
-                            targetValue = if (selected) screenMin * 0.008f else 1.dp,
-                            animationSpec = tween(durationMillis = 250),
-                            label = "iconOptionBorder"
-                        )
-                        Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(dlgGapSm),
-                                modifier = Modifier
-                                        .graphicsLayer {
-                                            scaleX = optionScale
-                                            scaleY = optionScale
-                                        }
-                                        .clip(RoundedCornerShape(dlgCornerSm))
-                                        .border(
-                                            optionBorder,
-                                            if (selected) onPageColor else border,
-                                            RoundedCornerShape(dlgCornerSm)
-                                        )
-                                        .clickable { setAppIcon(black) }
-                                        .padding(dlgGapSm)
-                        ) {
-                            AppIconPreview(black = black, size = dlgIcon)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (selected) {
-                                    Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = onPageColor,
-                                            modifier = Modifier.size(dlgIconXs)
+                    Column(
+                            modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(corner))
+                                    .background(cardBg)
+                                    .border(
+                                        1.dp, border,
+                                        RoundedCornerShape(corner)
                                     )
-                                    Spacer(modifier = Modifier.width(dlgGapSm / 2))
-                                }
+                                    .padding(pad),
+                            horizontalAlignment =
+                                Alignment.CenterHorizontally,
+                            verticalArrangement =
+                                Arrangement.spacedBy(gapSm)
+                    ) {
+                        AppIconPreview(
+                            black = blackIconSelected,
+                            size = heroIcon
+                        )
+                        Text(
+                                text = "CalNyx",
+                                fontSize = fTitle,
+                                fontWeight = FontWeight.Bold,
+                                color = onPageColor
+                        )
+                        if (appVersion.isNotEmpty()) {
+                            Box(
+                                    modifier = Modifier
+                                            .clip(
+                                                RoundedCornerShape(
+                                                    percent = 50
+                                                )
+                                            )
+                                            .background(onPageColor)
+                                            .padding(
+                                                horizontal = gap,
+                                                vertical = gapSm / 2
+                                            )
+                            ) {
                                 Text(
-                                        text = label,
+                                        text = "Version $appVersion",
+                                        fontSize = fSub,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorScheme.background
+                                )
+                            }
+                        }
+                        Text(
+                                text = "An all-in-one calculator — Normal, " +
+                                    "Scientific, CalTape, Converter, Base " +
+                                    "System and ICT — with a hidden Black " +
+                                    "Hole vault, App Lock, a floating ball, " +
+                                    "Third Eye recording and Clipboard " +
+                                    "history. Everything works offline " +
+                                    "and stays on this phone.",
+                                fontSize = fBody,
+                                color = muted,
+                                textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(gapSm))
+                        Box(
+                                modifier = Modifier.fillMaxWidth()
+                                        .height(btnH)
+                                        .clip(RoundedCornerShape(cornerSm))
+                                        .background(onPageColor)
+                                        .clickable { onCheckUpdate() },
+                                contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                        Icons.Default.Update,
+                                        contentDescription = null,
+                                        tint = colorScheme.background,
+                                        modifier = Modifier.size(iconXs)
+                                )
+                                Spacer(modifier = Modifier.width(gapSm))
+                                Text(
+                                        text = "Check for updates",
                                         fontSize = fBtn,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = onPageColor
+                                        fontWeight = FontWeight.Bold,
+                                        color = colorScheme.background
                                 )
                             }
                         }
                     }
                 }
-                HorizontalDivider(color = border)
-                // Permissions - the same list as the first-run
-                // introduction. A permission skipped there can be
-                // granted here instead. Tap Grant to open the
-                // system dialog or the system Settings screen.
-                Text(
-                        text = "Permissions",
-                        fontSize = fHead,
-                        fontWeight = FontWeight.Bold,
-                        color = onPageColor
-                )
-                OnboardingPermissions.all().forEach { permission ->
-                    val granted = permStates[permission.id] == true
-                    val isStop = permission.id == OnboardingPermissions.ID_STOP_NOTIFICATIONS
-                    val isToggle = permission.kind == PermissionKind.TOGGLE
-                    Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                                permission.icon,
-                                contentDescription = null,
-                                tint = onPageColor,
-                                modifier = Modifier.size(dlgIconMd)
-                        )
-                        Spacer(modifier = Modifier.width(dlgGap))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                    text = permission.title,
-                                    fontSize = fBtn,
-                                    fontWeight = FontWeight.Bold,
-                                    color = onPageColor
-                            )
-                            Text(
-                                    text = if (granted) {
-                                        if (isStop) "Notifications are off"
-                                        else if (isToggle) "Hidden"
-                                        else "Granted"
-                                    } else {
-                                        permission.description
-                                    },
-                                    fontSize = fSub,
-                                    color = colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (isToggle) {
-                            // TOGGLE items get a black / white Switch,
-                            // never a Grant button. No M3 purple.
-                            Switch(
-                                    checked = granted,
-                                    onCheckedChange = {
-                                        OnboardingPermissions.setToggle(context, permission, it)
-                                        refreshPerms()
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = cardBg,
-                                        checkedTrackColor = onPageColor,
-                                        uncheckedThumbColor = onPageColor,
-                                        uncheckedTrackColor = border
-                                    )
-                            )
-                        } else if (granted) {
-                            Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = onPageColor,
-                                    modifier = Modifier.size(dlgIconMd)
-                            )
-                        } else {
-                            Text(
-                                    text = if (isStop) "Turn off" else "Grant",
-                                    fontSize = fBody,
-                                    fontWeight = FontWeight.Bold,
-                                    color = onPageColor,
-                                    modifier = Modifier.clickable { grantPermission(permission) }
-                                            .padding(dlgGapSm)
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(color = border)
-                // Developer Contact: website + GitHub (Open
-                // Source). Both rows fade and rise in together.
-                Text(
-                        text = "Developer Contact",
-                        fontSize = fHead,
-                        fontWeight = FontWeight.Bold,
-                        color = onPageColor
-                )
-                Column(
-                        modifier = Modifier.fillMaxWidth()
-                                .graphicsLayer {
-                                    alpha = contactAlpha
-                                    translationY = contactRise
-                                },
-                        verticalArrangement = Arrangement.spacedBy(dlgGapSm)
+
+                // ---------- APP ICON ----------
+                AnimatedVisibility(
+                    visible = stage >= 2,
+                    enter = fadeIn(tween(420)) +
+                        slideInVertically(tween(420)) { it / 6 }
                 ) {
-                    Row(
+                    Column(
                             modifier = Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(dlgCornerSm))
-                                    .border(1.dp, border, RoundedCornerShape(dlgCornerSm))
-                                    .clickable {
-                                        try {
-                                            context.startActivity(
-                                                    Intent(
-                                                            Intent.ACTION_VIEW,
-                                                            Uri.parse(WEBSITE_URL)
-                                                    )
-                                            )
-                                        } catch (_: Exception) {
-                                            Toast.makeText(context, "Could not open the website", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                    .padding(dlgGap),
-                            verticalAlignment = Alignment.CenterVertically
+                                    .clip(RoundedCornerShape(corner))
+                                    .background(cardBg)
+                                    .border(
+                                        1.dp, border,
+                                        RoundedCornerShape(corner)
+                                    )
+                                    .padding(pad),
+                            verticalArrangement =
+                                Arrangement.spacedBy(gap)
                     ) {
-                        Icon(
-                                Icons.Default.Language,
-                                contentDescription = null,
-                                tint = onPageColor,
-                                modifier = Modifier.size(dlgIconLg)
-                        )
-                        Spacer(modifier = Modifier.width(dlgGap))
-                        Text(
-                                text = WEBSITE_URL.removePrefix("https://"),
-                                fontSize = fBtn,
-                                fontWeight = FontWeight.SemiBold,
-                                color = onPageColor
-                        )
-                    }
-                    // Open Source: GitHub icon + title + repo link.
-                    Row(
-                            modifier = Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(dlgCornerSm))
-                                    .border(1.dp, border, RoundedCornerShape(dlgCornerSm))
-                                    .clickable {
-                                        try {
-                                            context.startActivity(
-                                                    Intent(
-                                                            Intent.ACTION_VIEW,
-                                                            Uri.parse(GITHUB_URL)
-                                                    )
-                                            )
-                                        } catch (_: Exception) {
-                                            Toast.makeText(context, "Could not open GitHub", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                    .padding(dlgGap),
-                            verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                                Icons.Default.Github,
-                                contentDescription = "GitHub",
-                                tint = onPageColor,
-                                modifier = Modifier.size(dlgIconLg)
-                        )
-                        Spacer(modifier = Modifier.width(dlgGap))
                         Column {
                             Text(
-                                    text = "Open Source",
-                                    fontSize = fBtn,
+                                    text = "App icon",
+                                    fontSize = fHead,
                                     fontWeight = FontWeight.Bold,
                                     color = onPageColor
                             )
                             Text(
-                                    text = GITHUB_URL.removePrefix("https://"),
+                                    text = "Tap one to set it as the " +
+                                        "launcher icon.",
                                     fontSize = fSub,
-                                    color = colorScheme.onSurfaceVariant
+                                    color = muted
+                            )
+                        }
+                        Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(gap)
+                        ) {
+                            listOf(
+                                false to "Default",
+                                true to "Black"
+                            ).forEach { (black, label) ->
+                                val selected = blackIconSelected == black
+                                val optionScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.04f
+                                        else 1f,
+                                    animationSpec = tween(250),
+                                    label = "iconOptionScale"
+                                )
+                                Column(
+                                        horizontalAlignment =
+                                            Alignment.CenterHorizontally,
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(gapSm),
+                                        modifier = Modifier.weight(1f)
+                                                .graphicsLayer {
+                                                    scaleX = optionScale
+                                                    scaleY = optionScale
+                                                }
+                                                .clip(
+                                                    RoundedCornerShape(
+                                                        cornerSm
+                                                    )
+                                                )
+                                                .background(
+                                                    colorScheme.background
+                                                        .copy(alpha = 0.6f)
+                                                )
+                                                .border(
+                                                    if (selected) {
+                                                        screenMin * 0.007f
+                                                    } else {
+                                                        1.dp
+                                                    },
+                                                    if (selected) onPageColor
+                                                    else border,
+                                                    RoundedCornerShape(
+                                                        cornerSm
+                                                    )
+                                                )
+                                                .clickable {
+                                                    setAppIcon(black)
+                                                }
+                                                .padding(gap)
+                                ) {
+                                    AppIconPreview(
+                                        black = black,
+                                        size = screenMin * 0.2f
+                                    )
+                                    Row(
+                                        verticalAlignment =
+                                            Alignment.CenterVertically
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = onPageColor,
+                                                    modifier = Modifier
+                                                        .size(iconXs)
+                                            )
+                                            Spacer(
+                                                modifier = Modifier
+                                                    .width(gapSm / 2)
+                                            )
+                                        }
+                                        Text(
+                                                text = label,
+                                                fontSize = fBtn,
+                                                fontWeight = if (selected) {
+                                                    FontWeight.Bold
+                                                } else {
+                                                    FontWeight.Medium
+                                                },
+                                                color = onPageColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---------- PERMISSIONS ----------
+                AnimatedVisibility(
+                    visible = stage >= 3,
+                    enter = fadeIn(tween(420)) +
+                        slideInVertically(tween(420)) { it / 6 }
+                ) {
+                    Column(
+                            modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(corner))
+                                    .background(cardBg)
+                                    .border(
+                                        1.dp, border,
+                                        RoundedCornerShape(corner)
+                                    )
+                                    .padding(pad),
+                            verticalArrangement =
+                                Arrangement.spacedBy(gapSm)
+                    ) {
+                        Column {
+                            Text(
+                                    text = "Permissions",
+                                    fontSize = fHead,
+                                    fontWeight = FontWeight.Bold,
+                                    color = onPageColor
+                            )
+                            Text(
+                                    text = "Only what a feature needs, " +
+                                        "asked when you use it.",
+                                    fontSize = fSub,
+                                    color = muted
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(gapSm))
+                        OnboardingPermissions.all()
+                            .forEachIndexed { index, permission ->
+                                val granted =
+                                    permStates[permission.id] == true
+                                val isStop = permission.id ==
+                                    OnboardingPermissions
+                                        .ID_STOP_NOTIFICATIONS
+                                val isToggle = permission.kind ==
+                                    PermissionKind.TOGGLE
+                                if (index > 0) {
+                                    HorizontalDivider(
+                                        color = border.copy(alpha = 0.5f)
+                                    )
+                                }
+                                Row(
+                                        modifier = Modifier.fillMaxWidth()
+                                                .padding(
+                                                    vertical = gapSm
+                                                ),
+                                        verticalAlignment =
+                                            Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                            modifier = Modifier.size(badge)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (granted &&
+                                                            !isStop
+                                                        ) {
+                                                            onPageColor
+                                                        } else {
+                                                            colorScheme
+                                                                .surfaceVariant
+                                                        }
+                                                    ),
+                                            contentAlignment =
+                                                Alignment.Center
+                                    ) {
+                                        Icon(
+                                                permission.icon,
+                                                contentDescription = null,
+                                                tint = if (granted &&
+                                                    !isStop
+                                                ) {
+                                                    colorScheme.background
+                                                } else {
+                                                    onPageColor
+                                                },
+                                                modifier = Modifier
+                                                    .size(iconMd)
+                                        )
+                                    }
+                                    Spacer(
+                                        modifier = Modifier.width(gap)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                                text = permission.title,
+                                                fontSize = fBtn,
+                                                fontWeight =
+                                                    FontWeight.Bold,
+                                                color = onPageColor
+                                        )
+                                        Text(
+                                                text = if (granted) {
+                                                    if (isStop) {
+                                                        "Notifications are off"
+                                                    } else if (isToggle) {
+                                                        "Hidden"
+                                                    } else {
+                                                        "Granted"
+                                                    }
+                                                } else {
+                                                    permission.description
+                                                },
+                                                fontSize = fSub,
+                                                color = muted
+                                        )
+                                    }
+                                    Spacer(
+                                        modifier = Modifier.width(gapSm)
+                                    )
+                                    if (isToggle) {
+                                        Switch(
+                                                checked = granted,
+                                                onCheckedChange = {
+                                                    OnboardingPermissions
+                                                        .setToggle(
+                                                            context,
+                                                            permission, it
+                                                        )
+                                                    refreshPerms()
+                                                },
+                                                colors =
+                                                    SwitchDefaults.colors(
+                                                        checkedThumbColor =
+                                                            colorScheme
+                                                                .background,
+                                                        checkedTrackColor =
+                                                            onPageColor,
+                                                        uncheckedThumbColor =
+                                                            onPageColor,
+                                                        uncheckedTrackColor =
+                                                            border
+                                                    )
+                                        )
+                                    } else if (granted) {
+                                        Box(
+                                                modifier = Modifier
+                                                        .size(iconLg)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            onPageColor
+                                                        ),
+                                                contentAlignment =
+                                                    Alignment.Center
+                                        ) {
+                                            Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = colorScheme
+                                                        .background,
+                                                    modifier = Modifier
+                                                        .size(iconXs)
+                                            )
+                                        }
+                                    } else {
+                                        Box(
+                                                modifier = Modifier
+                                                        .clip(
+                                                            RoundedCornerShape(
+                                                                percent = 50
+                                                            )
+                                                        )
+                                                        .background(
+                                                            onPageColor
+                                                        )
+                                                        .clickable {
+                                                            grantPermission(
+                                                                permission
+                                                            )
+                                                        }
+                                                        .padding(
+                                                            horizontal = gap,
+                                                            vertical = gapSm
+                                                        )
+                                        ) {
+                                            Text(
+                                                    text = if (isStop) {
+                                                        "Turn off"
+                                                    } else {
+                                                        "Grant"
+                                                    },
+                                                    fontSize = fBody,
+                                                    fontWeight =
+                                                        FontWeight.Bold,
+                                                    color = colorScheme
+                                                        .background
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                    }
+                }
+
+                // ---------- DEVELOPER CONTACT ----------
+                AnimatedVisibility(
+                    visible = stage >= 4,
+                    enter = fadeIn(tween(420)) +
+                        slideInVertically(tween(420)) { it / 6 }
+                ) {
+                    Column(
+                            modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(corner))
+                                    .background(cardBg)
+                                    .border(
+                                        1.dp, border,
+                                        RoundedCornerShape(corner)
+                                    )
+                                    .padding(pad),
+                            verticalArrangement =
+                                Arrangement.spacedBy(gap)
+                    ) {
+                        Text(
+                                text = "Developer Contact",
+                                fontSize = fHead,
+                                fontWeight = FontWeight.Bold,
+                                color = onPageColor
+                        )
+                        // Website row.
+                        Row(
+                                modifier = Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(cornerSm))
+                                        .background(
+                                            colorScheme.background
+                                                .copy(alpha = 0.6f)
+                                        )
+                                        .border(
+                                            1.dp, border,
+                                            RoundedCornerShape(cornerSm)
+                                        )
+                                        .clickable {
+                                            try {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse(WEBSITE_URL)
+                                                    )
+                                                )
+                                            } catch (_: Exception) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Could not open " +
+                                                        "the website",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                        .padding(gap),
+                                verticalAlignment =
+                                    Alignment.CenterVertically
+                        ) {
+                            Box(
+                                    modifier = Modifier.size(badge)
+                                            .clip(CircleShape)
+                                            .background(onPageColor),
+                                    contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                        Icons.Default.Language,
+                                        contentDescription = null,
+                                        tint = colorScheme.background,
+                                        modifier = Modifier.size(iconLg)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(gap))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                        text = "Website",
+                                        fontSize = fBtn,
+                                        fontWeight = FontWeight.Bold,
+                                        color = onPageColor
+                                )
+                                Text(
+                                        text = WEBSITE_URL
+                                            .removePrefix("https://"),
+                                        fontSize = fSub,
+                                        color = muted
+                                )
+                            }
+                            Text(
+                                    text = "›",
+                                    fontSize = fTitle,
+                                    color = muted
+                            )
+                        }
+                        // Open Source row: GitHub icon + repo link.
+                        Row(
+                                modifier = Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(cornerSm))
+                                        .background(
+                                            colorScheme.background
+                                                .copy(alpha = 0.6f)
+                                        )
+                                        .border(
+                                            1.dp, border,
+                                            RoundedCornerShape(cornerSm)
+                                        )
+                                        .clickable {
+                                            try {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse(GITHUB_URL)
+                                                    )
+                                                )
+                                            } catch (_: Exception) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Could not open GitHub",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                        .padding(gap),
+                                verticalAlignment =
+                                    Alignment.CenterVertically
+                        ) {
+                            Box(
+                                    modifier = Modifier.size(badge)
+                                            .clip(CircleShape)
+                                            .background(onPageColor),
+                                    contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                        Icons.Default.Github,
+                                        contentDescription = "GitHub",
+                                        tint = colorScheme.background,
+                                        modifier = Modifier.size(iconLg)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(gap))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                        text = "Open Source",
+                                        fontSize = fBtn,
+                                        fontWeight = FontWeight.Bold,
+                                        color = onPageColor
+                                )
+                                Text(
+                                        text = GITHUB_URL
+                                            .removePrefix("https://"),
+                                        fontSize = fSub,
+                                        color = muted
+                                )
+                            }
+                            Text(
+                                    text = "›",
+                                    fontSize = fTitle,
+                                    color = muted
                             )
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(gap))
             }
         }
     }
 }
-
-
-

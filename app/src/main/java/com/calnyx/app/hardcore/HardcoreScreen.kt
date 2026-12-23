@@ -51,6 +51,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -490,17 +491,47 @@ private fun ControlTab(
                 ),
                 modifier = Modifier.fillMaxWidth().height(minDim * 0.067f)
             )
-            Spacer(modifier = Modifier.height(minDim * 0.011f))
-            Text(
-                "Ball gestures",
-                fontWeight = FontWeight.SemiBold,
-                fontSize = (minDim * 0.044f).value.sp
-            )
-            Text(
-                "Choose what each tap does. Drag the ball to move it.",
-                fontSize = (minDim * 0.036f).value.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Spacer(modifier = Modifier.height(minDim * 0.022f))
+            // BALL GESTURES (redesigned 2026-12-23): one card per
+            // tap count - a round badge with the tap dots, the
+            // gesture name, and the chosen action as a pill.
+            // Tapping opens a two-column chip grid of actions
+            // with a smooth expand; the chosen chip is filled.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(minDim * 0.1f)
+                        .clip(CircleShape)
+                        .background(onPageColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(minDim * 0.01f)
+                    ) {
+                        repeat(3) {
+                            Box(
+                                modifier = Modifier.size(minDim * 0.02f)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.background)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(minDim * 0.03f))
+                Column {
+                    Text(
+                        "Ball gestures",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (minDim * 0.047f).value.sp,
+                        color = onPageColor
+                    )
+                    Text(
+                        "Tap a gesture, then pick what it does.",
+                        fontSize = (minDim * 0.036f).value.sp,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             listOf(
                 Triple(1, "Single tap", singleTapAction),
                 Triple(2, "Double tap", doubleTapAction),
@@ -514,8 +545,13 @@ private fun ControlTab(
                 )
                 Column(
                     modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(minDim * 0.033f))
-                        .background(thumbBg.copy(alpha = 0.55f))
+                        .clip(RoundedCornerShape(minDim * 0.044f))
+                        .background(colorScheme.background.copy(alpha = 0.6f))
+                        .border(
+                            if (expanded) minDim * 0.006f else 1.dp,
+                            if (expanded) onPageColor else cardBorder,
+                            RoundedCornerShape(minDim * 0.044f)
+                        )
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -526,40 +562,83 @@ private fun ControlTab(
                             }
                             .padding(
                                 horizontal = minDim * 0.033f,
-                                vertical = minDim * 0.028f
+                                vertical = minDim * 0.03f
                             )
                     ) {
-                        // Tap-count dots: 1 / 2 / 3 filled circles.
-                        Row(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(minDim * 0.008f)
+                        // Round badge: filled dots = tap count,
+                        // faint dots fill up to three.
+                        Box(
+                            modifier = Modifier.size(minDim * 0.125f)
+                                .clip(CircleShape)
+                                .background(
+                                    if (expanded) onPageColor else thumbBg
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            repeat(tapCount) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(minDim * 0.022f)
-                                        .clip(CircleShape)
-                                        .background(onPageColor)
-                                )
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(minDim * 0.012f)
+                            ) {
+                                repeat(3) { index ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(minDim * 0.024f)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    index < tapCount && expanded ->
+                                                        colorScheme.background
+                                                    index < tapCount ->
+                                                        onPageColor
+                                                    expanded ->
+                                                        colorScheme.background
+                                                            .copy(alpha = 0.35f)
+                                                    else ->
+                                                        onPageColor
+                                                            .copy(alpha = 0.2f)
+                                                }
+                                            )
+                                    )
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.width(minDim * 0.028f))
+                        Spacer(modifier = Modifier.width(minDim * 0.033f))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 title,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = (minDim * 0.042f).value.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (minDim * 0.045f).value.sp,
                                 color = onPageColor
                             )
-                            Text(
-                                selectedAction.label,
-                                fontSize = (minDim * 0.036f).value.sp,
-                                color = colorScheme.onSurfaceVariant
+                            Spacer(
+                                modifier = Modifier.height(minDim * 0.008f)
                             )
+                            // Chosen action as a filled pill.
+                            Box(
+                                modifier = Modifier
+                                    .clip(
+                                        RoundedCornerShape(
+                                            percent = 50
+                                        )
+                                    )
+                                    .background(onPageColor)
+                                    .padding(
+                                        horizontal = minDim * 0.028f,
+                                        vertical = minDim * 0.01f
+                                    )
+                            ) {
+                                Text(
+                                    selectedAction.label,
+                                    fontSize = (minDim * 0.036f).value.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorScheme.background,
+                                    maxLines = 1
+                                )
+                            }
                         }
                         Text(
-                            "\u25BE",
-                            fontSize = (minDim * 0.05f).value.sp,
+                            "▾",
+                            fontSize = (minDim * 0.055f).value.sp,
                             color = onPageColor,
                             modifier = Modifier.rotate(chevronRotation)
                         )
@@ -567,9 +646,9 @@ private fun ControlTab(
                     AnimatedVisibility(
                         visible = expanded,
                         enter = expandVertically(
-                            animationSpec = tween(durationMillis = 280)
+                            animationSpec = tween(durationMillis = 300)
                         ) + fadeIn(
-                            animationSpec = tween(durationMillis = 280)
+                            animationSpec = tween(durationMillis = 300)
                         ),
                         exit = shrinkVertically(
                             animationSpec = tween(durationMillis = 220)
@@ -582,62 +661,97 @@ private fun ControlTab(
                                 .padding(
                                     start = minDim * 0.033f,
                                     end = minDim * 0.033f,
-                                    bottom = minDim * 0.022f
-                                )
+                                    bottom = minDim * 0.033f
+                                ),
+                            verticalArrangement =
+                                Arrangement.spacedBy(minDim * 0.02f)
                         ) {
-                            BallAction.entries.forEach { action ->
-                                val isSelected = action == selectedAction
+                            BallAction.entries.chunked(2).forEach { pair ->
                                 Row(
-                                    verticalAlignment =
-                                        Alignment.CenterVertically,
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(minDim * 0.02f),
                                     modifier = Modifier.fillMaxWidth()
-                                        .clip(
-                                            RoundedCornerShape(
-                                                minDim * 0.028f
-                                            )
-                                        )
-                                        .background(
-                                            if (isSelected) onPageColor
-                                            else Color.Transparent
-                                        )
-                                        .clickable {
-                                            MoanControlPrefs.setBallAction(
-                                                context, tapCount, action
-                                            )
-                                            when (tapCount) {
-                                                1 -> singleTapAction = action
-                                                2 -> doubleTapAction = action
-                                                else -> tripleTapAction = action
-                                            }
-                                            expandedGesture = 0
-                                        }
-                                        .padding(
-                                            horizontal = minDim * 0.028f,
-                                            vertical = minDim * 0.022f
-                                        )
                                 ) {
-                                    Text(
-                                        action.label,
-                                        fontSize = (minDim * 0.042f).value.sp,
-                                        fontWeight = if (isSelected) {
-                                            FontWeight.Bold
-                                        } else {
-                                            FontWeight.Medium
-                                        },
-                                        color = if (isSelected) {
-                                            colorScheme.background
-                                        } else {
-                                            onPageColor
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (isSelected) {
-                                        Text(
-                                            "\u2713",
-                                            fontSize = (minDim * 0.045f).value.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colorScheme.background
-                                        )
+                                    pair.forEach { action ->
+                                        val isSelected =
+                                            action == selectedAction
+                                        Row(
+                                            verticalAlignment =
+                                                Alignment.CenterVertically,
+                                            horizontalArrangement =
+                                                Arrangement.Center,
+                                            modifier = Modifier.weight(1f)
+                                                .clip(
+                                                    RoundedCornerShape(
+                                                        percent = 50
+                                                    )
+                                                )
+                                                .background(
+                                                    if (isSelected) {
+                                                        onPageColor
+                                                    } else {
+                                                        thumbBg.copy(
+                                                            alpha = 0.7f
+                                                        )
+                                                    }
+                                                )
+                                                .clickable {
+                                                    MoanControlPrefs
+                                                        .setBallAction(
+                                                            context,
+                                                            tapCount,
+                                                            action
+                                                        )
+                                                    when (tapCount) {
+                                                        1 -> singleTapAction =
+                                                            action
+                                                        2 -> doubleTapAction =
+                                                            action
+                                                        else ->
+                                                            tripleTapAction =
+                                                                action
+                                                    }
+                                                    expandedGesture = 0
+                                                }
+                                                .padding(
+                                                    horizontal =
+                                                        minDim * 0.02f,
+                                                    vertical =
+                                                        minDim * 0.026f
+                                                )
+                                        ) {
+                                            if (isSelected) {
+                                                Text(
+                                                    "✓ ",
+                                                    fontSize = (minDim * 0.04f)
+                                                        .value.sp,
+                                                    fontWeight =
+                                                        FontWeight.Bold,
+                                                    color =
+                                                        colorScheme.background
+                                                )
+                                            }
+                                            Text(
+                                                action.label,
+                                                fontSize = (minDim * 0.039f)
+                                                    .value.sp,
+                                                fontWeight = if (isSelected) {
+                                                    FontWeight.Bold
+                                                } else {
+                                                    FontWeight.Medium
+                                                },
+                                                color = if (isSelected) {
+                                                    colorScheme.background
+                                                } else {
+                                                    onPageColor
+                                                },
+                                                maxLines = 1,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
