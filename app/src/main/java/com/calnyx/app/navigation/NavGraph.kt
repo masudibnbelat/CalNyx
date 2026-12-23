@@ -1529,17 +1529,26 @@ private fun TopBarCircleButton(
 // mechanism), a description of the app, and a Developer Contact
 // row (tap it to open masudibnbelat.vercel.app in the browser).
 
-// APP ICON PREVIEW: the two launcher icons drawn in Compose
+// APP ICON PREVIEW: the three launcher icons drawn in Compose
 // (the real ones are adaptive-icon XML, which painterResource
 // cannot load). Default = black circles on white, Black =
-// white circles on black, large with a little empty space around.
+// white circles on black, Green = dark green circles on light
+// green. Large, circles almost touching like the original.
 @Composable
-private fun AppIconPreview(black: Boolean, size: Dp) {
-    val bg = if (black) Color.Black else Color.White
-    val circle = if (black) Color.White else Color.Black
-    val symbol = if (black) Color.Black else Color.White
-    val block = size * 0.67f
-    val gap = block * 0.045f
+private fun AppIconPreview(variant: String, size: Dp) {
+    val bg = when (variant) {
+        "black" -> Color.Black
+        "green" -> Color(0xFFE1F0E8)
+        else -> Color.White
+    }
+    val circle = when (variant) {
+        "black" -> Color.White
+        "green" -> Color(0xFF10543C)
+        else -> Color.Black
+    }
+    val symbol = if (variant == "black") Color.Black else Color.White
+    val block = size * 0.70f
+    val gap = block * 0.03f
     val dia = (block - gap) / 2
     Box(
             modifier = Modifier.size(size)
@@ -1645,50 +1654,59 @@ private fun AboutPage(
         }
     }
 
-    // App icon choice: which launcher alias is enabled right now.
-    var blackIconSelected by remember {
+    // App icon choice: which launcher alias is enabled right now
+    // ("default", "black" or "green").
+    fun aliasEnabled(suffix: String): Boolean = try {
+        context.packageManager.getComponentEnabledSetting(
+            ComponentName(
+                context.packageName,
+                context.packageName + suffix
+            )
+        ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    } catch (_: Exception) {
+        false
+    }
+    var selectedIcon by remember {
         mutableStateOf(
-            try {
-                context.packageManager.getComponentEnabledSetting(
-                    ComponentName(
-                        context.packageName,
-                        context.packageName + ".MainActivityBlack"
-                    )
-                ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } catch (_: Exception) {
-                false
+            when {
+                aliasEnabled(".MainActivityBlack") -> "black"
+                aliasEnabled(".MainActivityGreen") -> "green"
+                else -> "default"
             }
         )
     }
-    fun setAppIcon(black: Boolean) {
-        if (black == blackIconSelected) return
+    fun setAppIcon(variant: String) {
+        if (variant == selectedIcon) return
         try {
             val pm = context.packageManager
-            val chosen = ComponentName(
-                context.packageName,
-                context.packageName +
-                    if (black) ".MainActivityBlack"
-                    else ".MainActivityDefault"
-            )
-            val other = ComponentName(
-                context.packageName,
-                context.packageName +
-                    if (black) ".MainActivityDefault"
-                    else ".MainActivityBlack"
+            val aliases = mapOf(
+                "default" to ".MainActivityDefault",
+                "black" to ".MainActivityBlack",
+                "green" to ".MainActivityGreen"
             )
             // Enable the chosen alias first so the launcher never
-            // sees zero icons, then disable the other one.
+            // sees zero icons, then disable the other two.
             pm.setComponentEnabledSetting(
-                chosen,
+                ComponentName(
+                    context.packageName,
+                    context.packageName + aliases.getValue(variant)
+                ),
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
-            pm.setComponentEnabledSetting(
-                other,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP
-            )
-            blackIconSelected = black
+            aliases.forEach { (key, suffix) ->
+                if (key != variant) {
+                    pm.setComponentEnabledSetting(
+                        ComponentName(
+                            context.packageName,
+                            context.packageName + suffix
+                        ),
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                }
+            }
+            selectedIcon = variant
             Toast.makeText(
                 context, "App icon changed", Toast.LENGTH_SHORT
             ).show()
@@ -1764,7 +1782,7 @@ private fun AboutPage(
                                 Arrangement.spacedBy(gapSm)
                     ) {
                         AppIconPreview(
-                            black = blackIconSelected,
+                            variant = selectedIcon,
                             size = heroIcon
                         )
                         Text(
@@ -1876,10 +1894,11 @@ private fun AboutPage(
                                     Arrangement.spacedBy(gap)
                         ) {
                             listOf(
-                                false to "Default",
-                                true to "Black"
-                            ).forEach { (black, label) ->
-                                val selected = blackIconSelected == black
+                                "default" to "Default",
+                                "black" to "Black",
+                                "green" to "Green"
+                            ).forEach { (variant, label) ->
+                                val selected = selectedIcon == variant
                                 val optionScale by animateFloatAsState(
                                     targetValue = if (selected) 1.04f
                                         else 1f,
@@ -1918,13 +1937,13 @@ private fun AboutPage(
                                                     )
                                                 )
                                                 .clickable {
-                                                    setAppIcon(black)
+                                                    setAppIcon(variant)
                                                 }
                                                 .padding(gap)
                                 ) {
                                     AppIconPreview(
-                                        black = black,
-                                        size = screenMin * 0.2f
+                                        variant = variant,
+                                        size = screenMin * 0.17f
                                     )
                                     Row(
                                         verticalAlignment =

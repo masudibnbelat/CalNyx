@@ -101,10 +101,11 @@ feature that needs them is used.
 
 Four black circles with white **−**, **×**, **+**, **=** symbols on white,
 large with a little empty space around them inside the adaptive-icon safe
-zone, with matching legacy and round icons for every density. A black
-version (white circles on black) is built in too: tap **App icon** in
-About (the **i** button) to switch the launcher icon between Default
-and Black.
+zone, circles almost touching, with matching legacy and round icons for
+every density. Three versions are built in — Default, Black (white
+circles on black) and Green (dark green circles on light green): tap
+**App icon** in About (the **i** button) to switch the launcher icon
+any time. A matching monochrome layer keeps themed icons the same size.
 
 ## Build
 
