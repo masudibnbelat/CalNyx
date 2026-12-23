@@ -7,8 +7,12 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.content.Intent
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
+import java.io.File
 import android.util.Size
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -110,9 +114,100 @@ private fun managerPermissions(category: BlackHoleCategory): Array<String> =
 private fun hasManagerPermission(
     context: Context,
     category: BlackHoleCategory
-): Boolean = managerPermissions(category).any {
-    ContextCompat.checkSelfPermission(context, it) ==
-        PackageManager.PERMISSION_GRANTED
+): Boolean {
+    // Documents: MediaStore hides other apps' documents on
+    // Android 11+, so the manager scans the filesystem and
+    // needs all-files access (2026-12-23 - documents existed
+    // in storage but never listed).
+    if (category == BlackHoleCategory.DOCUMENTS &&
+        Build.VERSION.SDK_INT >= 30
+    ) {
+        return Environment.isExternalStorageManager()
+    }
+    return managerPermissions(category).any {
+        ContextCompat.checkSelfPermission(context, it) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+}
+
+private fun requestManagerPermission(
+    context: Context,
+    category: BlackHoleCategory,
+    launchRuntime: () -> Unit
+) {
+    if (category == BlackHoleCategory.DOCUMENTS &&
+        Build.VERSION.SDK_INT >= 30
+    ) {
+        try {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + context.packageName)
+                )
+            )
+            return
+        } catch (_: Exception) {
+        }
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            )
+            return
+        } catch (_: Exception) {
+        }
+    }
+    launchRuntime()
+}
+
+// Filesystem document scan (all-files access): walk shared
+// storage, document extensions only, grouped by folder.
+private val documentExtensions = setOf(
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+    "txt", "csv", "md", "rtf", "odt", "ods", "odp",
+    "epub", "zip", "rar", "7z", "tar", "gz"
+)
+
+private fun scanDocuments(
+    album: String?
+): List<ManagerItem> {
+    val root = Environment.getExternalStorageDirectory()
+        ?: return emptyList()
+    val found = mutableListOf<Pair<File, Long>>()
+    fun walk(dir: File, depth: Int) {
+        if (depth > 6 || found.size >= 5000) return
+        val children = try { dir.listFiles() } catch (_: Exception) {
+            null
+        } ?: return
+        for (child in children) {
+            if (child.name.startsWith(".")) continue
+            if (child.isDirectory) {
+                if (child.name == "Android") {
+                    // Only Android/media is user-visible content;
+                    // data/obb stay untouched.
+                    val media = File(child, "media")
+                    if (media.isDirectory) walk(media, depth + 1)
+                } else {
+                    walk(child, depth + 1)
+                }
+            } else if (child.extension.lowercase() in
+                documentExtensions && child.length() > 0
+            ) {
+                found += child to child.lastModified()
+            }
+        }
+    }
+    walk(root, 0)
+    return found
+        .sortedByDescending { it.second }
+        .map { (file, _) ->
+            ManagerItem(
+                uri = Uri.fromFile(file),
+                name = file.name,
+                album = file.parentFile?.name ?: "Other",
+                sizeBytes = file.length()
+            )
+        }
+        .filter { album == null || it.album == album }
 }
 
 data class ManagerAlbum(
@@ -140,6 +235,12 @@ private suspend fun loadManagerItems(
     album: String? = null,
     albumOnly: Boolean = false
 ): List<ManagerItem> = withContext(Dispatchers.IO) {
+    if (category == BlackHoleCategory.DOCUMENTS &&
+        Build.VERSION.SDK_INT >= 30 &&
+        Environment.isExternalStorageManager()
+    ) {
+        return@withContext scanDocuments(album)
+    }
     val collection: Uri
     val selection: String?
     val selectionArgs: Array<String>?
@@ -335,8 +436,25 @@ fun MediaManagerScreen(
     }
     LaunchedEffect(Unit) {
         if (!permissionGranted) {
-            permissionLauncher.launch(managerPermissions(category))
+            requestManagerPermission(context, category) {
+                permissionLauncher.launch(managerPermissions(category))
+            }
         }
+    }
+    // Returning from the all-files-access settings screen
+    // refreshes the grant state.
+    val lifecycleOwner = androidx.lifecycle.compose
+        .LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver {
+                _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                permissionGranted =
+                    hasManagerPermission(context, category)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val albums by produceState<List<ManagerAlbum>?>(
@@ -435,16 +553,25 @@ fun MediaManagerScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            "Permission needed to show files " +
-                                "on this phone.",
+                            if (category ==
+                                BlackHoleCategory.DOCUMENTS
+                            ) {
+                                "All-files access is needed to " +
+                                    "list documents on this phone."
+                            } else {
+                                "Permission needed to show files " +
+                                    "on this phone."
+                            },
                             fontSize = bodyFont,
                             color = onPageColor
                         )
                         Spacer(modifier = Modifier.height(gap))
                         Button(onClick = {
-                            permissionLauncher.launch(
-                                managerPermissions(category)
-                            )
+                            requestManagerPermission(context, category) {
+                                permissionLauncher.launch(
+                                    managerPermissions(category)
+                                )
+                            }
                         }) {
                             Text("Allow", fontSize = bodyFont)
                         }

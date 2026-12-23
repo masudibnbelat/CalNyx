@@ -493,6 +493,18 @@ object BlackHoleManager {
     }
 
     private fun deleteMediaStoreUri(context: Context, uri: Uri): DeleteStatus {
+        // Documents scanned from the filesystem arrive as
+        // file:// - delete the file directly (all-files access).
+        if (uri.scheme == "file") {
+            return try {
+                val path = uri.path
+                if (path != null && File(path).delete()) {
+                    DeleteStatus.Deleted
+                } else {
+                    DeleteStatus.Failed
+                }
+            } catch (_: Exception) { DeleteStatus.Failed }
+        }
         return try {
             val deleted = context.contentResolver.delete(uri, null, null)
             if (deleted > 0) DeleteStatus.Deleted else DeleteStatus.Failed
@@ -505,6 +517,10 @@ object BlackHoleManager {
     }
 
     fun mediaUriExists(context: Context, uri: Uri): Boolean {
+        if (uri.scheme == "file") {
+            val path = uri.path ?: return false
+            return File(path).exists()
+        }
         return try {
             context.contentResolver.query(
                 uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null
@@ -647,7 +663,14 @@ object BlackHoleManager {
 
     suspend fun retryDelete(context: Context, uri: Uri): Boolean =
         withContext(Dispatchers.IO) {
-            try { context.contentResolver.delete(uri, null, null) > 0 }
+            try {
+                if (uri.scheme == "file") {
+                    val path = uri.path
+                    path != null && File(path).delete()
+                } else {
+                    context.contentResolver.delete(uri, null, null) > 0
+                }
+            }
             catch (_: Exception) { false }
         }
 
