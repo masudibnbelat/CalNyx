@@ -20,8 +20,10 @@
 // downloadApk / installApk / compareVersions / UpdateInfo).
 package com.calnyx.app.update
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -181,6 +183,11 @@ object AppUpdateManager {
         connection.setRequestProperty("User-Agent", "CalNyx")
         connection.connectTimeout = 15000
         connection.readTimeout = 30000
+        if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+            throw java.io.IOException(
+                "Download failed: HTTP ${connection.responseCode}"
+            )
+        }
         val total = if (info.sizeBytes > 0) {
             info.sizeBytes
         } else {
@@ -200,6 +207,16 @@ object AppUpdateManager {
                     }
                 }
             }
+        }
+        // A slow connection can end the stream early without an
+        // exception - that truncated file is exactly what the
+        // installer calls a parse problem. Refuse it here.
+        if (total > 0 && partFile.length() != total) {
+            val got = partFile.length()
+            partFile.delete()
+            throw java.io.IOException(
+                "Download incomplete: $got of $total bytes"
+            )
         }
         if (file.exists()) file.delete()
         partFile.renameTo(file)
@@ -352,9 +369,9 @@ object AppUpdateManager {
     }
 
     fun installApk(context: Context, file: File) {
-        // Android 8+: the app needs the "install unknown apps" grant
-        // first — send the user to that settings page, they come back
-        // and tap Install again.
+        // Android 8+: the app needs the "install unknown apps"
+        // grant first - send the user to that settings page,
+        // they come back and tap Install again.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -365,17 +382,45 @@ object AppUpdateManager {
             context.startActivity(settingsIntent)
             return
         }
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // PackageInstaller session instead of an ACTION_VIEW
+        // intent: the APK bytes go straight to the system
+        // installer, no FileProvider URI for it to misread,
+        // and failures come back with a real reason.
+        try {
+            val installer = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL
+            )
+            params.setAppPackageName(context.packageName)
+            val sessionId = installer.createSession(params)
+            installer.openSession(sessionId).use { session ->
+                file.inputStream().use { input ->
+                    session.openWrite(
+                        "CalNyx-update", 0, file.length()
+                    ).use { output ->
+                        input.copyTo(output)
+                        session.fsync(output)
+                    }
+                }
+                val callback = Intent(
+                    context, UpdateInstallReceiver::class.java
+                )
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    sessionId,
+                    callback,
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_MUTABLE
+                )
+                session.commit(pending.intentSender)
+            }
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(
+                context,
+                "Update failed: ${e.message ?: "could not start installer"}",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
         }
-        context.startActivity(intent)
     }
 
     // Numeric segment compare: "1.10.0" is newer than "1.9.0".
