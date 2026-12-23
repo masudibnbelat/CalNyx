@@ -26,7 +26,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -169,6 +174,9 @@ object AppUpdateManager {
     ): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val file = File(dir, "CalNyx-${info.version}.apk")
+        // Download to a .part file first: a half-finished download
+        // must never look like a ready-to-install APK.
+        val partFile = File(dir, "CalNyx-${info.version}.apk.part")
         val connection = URL(info.downloadUrl).openConnection() as HttpURLConnection
         connection.setRequestProperty("User-Agent", "CalNyx")
         connection.connectTimeout = 15000
@@ -179,7 +187,7 @@ object AppUpdateManager {
             connection.contentLength.toLong()
         }
         connection.inputStream.use { input ->
-            file.outputStream().use { output ->
+            partFile.outputStream().use { output ->
                 val buffer = ByteArray(64 * 1024)
                 var downloaded = 0L
                 while (true) {
@@ -193,8 +201,109 @@ object AppUpdateManager {
                 }
             }
         }
+        if (file.exists()) file.delete()
+        partFile.renameTo(file)
         onProgress(1f)
         file
+    }
+
+    // The already-downloaded APK for this update, if a complete
+    // copy is in the cache (size must match when GitHub told us).
+    fun downloadedApk(context: Context, info: UpdateInfo): File? {
+        val file = File(
+            File(context.cacheDir, "updates"),
+            "CalNyx-${info.version}.apk"
+        )
+        if (!file.exists() || file.length() == 0L) return null
+        if (info.sizeBytes > 0 && file.length() != info.sizeBytes) {
+            return null
+        }
+        return file
+    }
+
+    // AUTO UPDATE (2026-12-23): check in the background and
+    // download the new APK right away, no tap needed. The
+    // state is shared, so opening Check update while the
+    // background download runs shows its live progress
+    // instead of starting a second download. A cached
+    // complete download is reused, never downloaded twice.
+    sealed interface AutoUpdateState {
+        object Idle : AutoUpdateState
+        object Checking : AutoUpdateState
+        data class Downloading(
+            val info: UpdateInfo, val progress: Float
+        ) : AutoUpdateState
+        data class Ready(
+            val info: UpdateInfo, val file: File
+        ) : AutoUpdateState
+    }
+
+    private val _autoState =
+        MutableStateFlow<AutoUpdateState>(AutoUpdateState.Idle)
+    val autoState: StateFlow<AutoUpdateState> = _autoState
+    private var autoJob: Job? = null
+    private val autoScope = CoroutineScope(Dispatchers.IO)
+
+    // Launch-time background check + download. Safe to call
+    // again: a running job or a ready download is kept.
+    fun startBackgroundUpdate(context: Context) {
+        if (autoJob?.isActive == true) return
+        if (_autoState.value is AutoUpdateState.Ready) return
+        val appContext = context.applicationContext
+        autoJob = autoScope.launch {
+            _autoState.value = AutoUpdateState.Checking
+            val info = checkForUpdate(appContext).getOrNull()
+            if (info == null) {
+                _autoState.value = AutoUpdateState.Idle
+                return@launch
+            }
+            downloadInBackground(appContext, info)
+        }
+    }
+
+    // Download one known update in the background, publishing
+    // progress to autoState for any open dialog to show.
+    fun downloadInBackground(context: Context, info: UpdateInfo) {
+        val current = _autoState.value
+        if (current is AutoUpdateState.Downloading &&
+            current.info.version == info.version
+        ) {
+            return
+        }
+        if (current is AutoUpdateState.Ready &&
+            current.info.version == info.version
+        ) {
+            return
+        }
+        downloadedApk(context, info)?.let { file ->
+            _autoState.value = AutoUpdateState.Ready(info, file)
+            return
+        }
+        val appContext = context.applicationContext
+        autoJob = autoScope.launch {
+            _autoState.value = AutoUpdateState.Downloading(info, 0f)
+            try {
+                val file = downloadApk(appContext, info) { progress ->
+                    _autoState.value =
+                        AutoUpdateState.Downloading(info, progress)
+                }
+                _autoState.value = AutoUpdateState.Ready(info, file)
+            } catch (_: Exception) {
+                _autoState.value = AutoUpdateState.Idle
+            }
+        }
+    }
+
+    // "Later" on the auto install prompt: do not pop the modal
+    // again for that same version (a newer one still prompts,
+    // and the manual check always works).
+    fun isAutoPromptDismissed(context: Context, version: String): Boolean =
+        context.getSharedPreferences("update_prefs", Context.MODE_PRIVATE)
+            .getString("dismissed_version", null) == version
+
+    fun dismissAutoPrompt(context: Context, version: String) {
+        context.getSharedPreferences("update_prefs", Context.MODE_PRIVATE)
+            .edit().putString("dismissed_version", version).apply()
     }
 
     fun installApk(context: Context, file: File) {

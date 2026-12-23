@@ -308,7 +308,10 @@ import com.calnyx.app.calculator.BaseSystemCalculatorScreen
 import com.calnyx.app.calculator.ScientificCalculatorScreen
 import com.calnyx.app.blackhole.BlackHoleScreen
 import com.calnyx.app.blackhole.BlackHoleSetupScreen
+import com.calnyx.app.update.AppUpdateManager
 import com.calnyx.app.update.UpdateDialog
+import com.calnyx.app.update.UpdateInfo
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.calnyx.app.applock.AppLockService
@@ -757,9 +760,35 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         0f
     }
 
-    // No auto update-check on launch any more (2026-12-21):
-    // opening the app stays fast and offline. The drawer's
-    // "Check update" item still checks when tapped.
+    // AUTO UPDATE (2026-12-23, replaces the 2026-12-21
+    // no-auto-check rule): a few seconds after launch, check
+    // GitHub in the background and download a newer APK right
+    // away. When the download finishes, the install modal
+    // opens by itself. "Later" silences that version only.
+    // Startup itself stays fast - this runs after first frame.
+    var autoUpdateReady by remember {
+        mutableStateOf<Pair<UpdateInfo, File>?>(null)
+    }
+    LaunchedEffect(Unit) {
+        delay(2500)
+        AppUpdateManager.startBackgroundUpdate(context)
+    }
+    // When the background download finishes, open the install
+    // modal by itself (unless "Later" silenced this version).
+    LaunchedEffect(Unit) {
+        AppUpdateManager.autoState.collect { auto ->
+            if (auto is AppUpdateManager.AutoUpdateState.Ready) {
+                latestVersion = auto.info.version
+                updateStatus = DrawerUpdateStatus.Available
+                if (!AppUpdateManager.isAutoPromptDismissed(
+                        context, auto.info.version
+                    )
+                ) {
+                    autoUpdateReady = auto.info to auto.file
+                }
+            }
+        }
+    }
 
     // App version from PackageManager (BuildConfig is not enabled
     // in build.gradle.kts, so do not use BuildConfig.VERSION_NAME).
@@ -1179,6 +1208,17 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
 
             if (showUpdate) {
                 UpdateDialog(onDismiss = { showUpdate = false })
+            } else if (autoUpdateReady != null) {
+                val ready = autoUpdateReady!!
+                UpdateDialog(
+                    onDismiss = {
+                        AppUpdateManager.dismissAutoPrompt(
+                            context, ready.first.version
+                        )
+                        autoUpdateReady = null
+                    },
+                    initialReady = ready
+                )
             }
             if (showAbout) {
                 AboutPage(
@@ -1547,8 +1587,8 @@ private fun AppIconPreview(variant: String, size: Dp) {
         else -> Color.Black
     }
     val symbol = if (variant == "black") Color.Black else Color.White
-    val block = size * 0.70f
-    val gap = block * 0.03f
+    val block = size * 0.75f
+    val gap = block * -0.004f
     val dia = (block - gap) / 2
     Box(
             modifier = Modifier.size(size)

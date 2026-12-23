@@ -73,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,7 +111,12 @@ private sealed interface UpdateUiState {
 }
 
 @Composable
-fun UpdateDialog(onDismiss: () -> Unit) {
+fun UpdateDialog(
+    onDismiss: () -> Unit,
+    // AUTO UPDATE (2026-12-23): when the background download
+    // already finished, open straight on the install prompt.
+    initialReady: Pair<UpdateInfo, File>? = null
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // V6 %: sizes are % of the screen (360dp baseline phone).
@@ -158,17 +164,57 @@ fun UpdateDialog(onDismiss: () -> Unit) {
     val closeIcon = minDim * 0.05f
     val elevation = minDim * 0.017f
     val current = remember { AppUpdateManager.currentVersion(context) }
-    var state by remember { mutableStateOf<UpdateUiState>(UpdateUiState.Checking) }
+    var state by remember {
+        mutableStateOf<UpdateUiState>(
+            if (initialReady != null) {
+                UpdateUiState.Ready(initialReady.first, initialReady.second)
+            } else {
+                UpdateUiState.Checking
+            }
+        )
+    }
+
+    // Download starts by itself as soon as an update is found -
+    // no "Download" tap. It runs in the shared background job,
+    // so closing this dialog does not stop it, and reopening
+    // Check update shows the same download's live progress.
+    fun startDownload(info: UpdateInfo) {
+        AppUpdateManager.downloadInBackground(context, info)
+    }
+
+    // Follow the shared background state: a download already
+    // running (or finished) before this dialog opened shows
+    // here immediately, with progress.
+    val autoState by AppUpdateManager.autoState.collectAsState()
+    LaunchedEffect(autoState) {
+        when (val auto = autoState) {
+            is AppUpdateManager.AutoUpdateState.Downloading ->
+                state = UpdateUiState.Downloading(
+                    auto.info, auto.progress
+                )
+            is AppUpdateManager.AutoUpdateState.Ready ->
+                state = UpdateUiState.Ready(auto.info, auto.file)
+            else -> Unit
+        }
+    }
 
     fun check() {
+        // A background download is already running or done:
+        // show it (the effect above) instead of checking again.
+        val auto = AppUpdateManager.autoState.value
+        if (auto is AppUpdateManager.AutoUpdateState.Downloading ||
+            auto is AppUpdateManager.AutoUpdateState.Ready
+        ) {
+            return
+        }
         state = UpdateUiState.Checking
         scope.launch {
             AppUpdateManager.checkForUpdate(context).fold(
                 onSuccess = { info ->
-                    state = if (info == null) {
-                        UpdateUiState.UpToDate
+                    if (info == null) {
+                        state = UpdateUiState.UpToDate
                     } else {
-                        UpdateUiState.Available(info)
+                        startDownload(info)
                     }
                 },
                 onFailure = {
@@ -178,7 +224,7 @@ fun UpdateDialog(onDismiss: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { check() }
+    LaunchedEffect(Unit) { if (initialReady == null) check() }
 
     Dialog(
         onDismissRequest = onDismiss,

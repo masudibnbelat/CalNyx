@@ -2,7 +2,7 @@
 
 **Kotlin + Jetpack Compose + Room** — a fast, lightweight, offline-first
 calculator with a set of quiet everyday tools built in. Everything is
-stored on the phone; the only network use is the manual update check.
+stored on the phone; the only network use is the update check.
 Android backup is disabled, so the vault and your settings never leave
 the phone through cloud backup or device transfer.
 
@@ -63,7 +63,9 @@ temporarily turn off Play Store → profile → Play Protect → gear →
   field, triple tap does nothing. Paste and the system actions need
   Accessibility on, same as App Lock.
 - Dark / light theme, remembered between launches.
-- Manual update check from the menu (never automatic on launch).
+- Automatic update: checks GitHub in the background after launch,
+  downloads a newer APK by itself, then shows the install prompt.
+  Tapping "Later" silences that version; the menu check always works.
 
 > Screen Share and Camera Live were removed in December 2026. There is no
 > live streaming of your screen or camera anywhere in the app.
@@ -161,7 +163,7 @@ app/src/main/java/com/calnyx/app/
 ├── onboarding/   The permission list shown in About
 ├── spy/          Third Eye recorder (camera + screen) and its store
 ├── theme/        Material 3 colours and typography
-└── update/       Manual update check and install
+└── update/       Automatic update download and install prompt
 ```
 
 ## Tech stack
