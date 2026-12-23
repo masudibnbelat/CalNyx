@@ -188,8 +188,8 @@ private suspend fun loadManagerItems(
             selectionArgs = mimes
         }
     }
-    var finalSelection = selection
-    var finalArgs = selectionArgs
+    var finalSelection: String? = selection
+    var finalArgs: Array<String>? = selectionArgs
     if (album != null) {
         val albumSel =
             "${MediaStore.MediaColumns.BUCKET_DISPLAY_NAME} = ?"
@@ -198,9 +198,8 @@ private suspend fun loadManagerItems(
         } else {
             "($selection) AND $albumSel"
         }
-        finalArgs = (selectionArgs?.toList() ?: emptyList()) +
-            album
-        finalArgs = finalArgs.toTypedArray()
+        finalArgs = ((selectionArgs?.toList() ?: emptyList()) +
+            album).toTypedArray()
     }
     val projection = if (albumOnly) {
         arrayOf(

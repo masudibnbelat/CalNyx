@@ -68,7 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.material.icons.filled.Pause
+import com.calnyx.app.icons.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import com.calnyx.app.icons.Description
 import com.calnyx.app.icons.MusicNote
