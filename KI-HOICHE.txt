@@ -1,53 +1,37 @@
-CalNyx signing key GitHub-এ — locally key রাখতে হবে না
-========================================================
+CalNyx v3.7.3 — App Lock bypass fix (video)
+============================================
 
-GitHub "deploy key" দিয়ে APK sign হয় না। Deploy key হলো SSH
-key, repo-তে push/pull-এর জন্য। APK sign হয় Android signing
-key দিয়ে — দুটো আলাদা জিনিস।
+Video-তে তিনটা bug দেখা গেছে, তিনটাই ঠিক করা হয়েছে:
 
-কিন্তু key locally না রাখার উপায় আছে: GitHub Actions secrets।
-Key encrypted অবস্থায় GitHub-এ থাকবে, release build GitHub-এর
-server-এ হবে, আপনার PC-তে key থাকবে না।
+1. Full-screen bypass: একবার block হওয়ার পর Home গিয়ে আবার
+   All Jobs tap করলে app খুলে যাচ্ছিল। কারণ: পুরনো
+   "decoy showing" flag থেকে যাওয়ায় re-block skip হচ্ছিল।
+   এখন active full-screen locked app সবসময় force-block হবে।
 
-একবার setup
------------
-1. এই zip project-এর উপর extract করুন।
-2. চালান: ./setup-signing-github.sh
-   - Permanent key তৈরি হয়ে GitHub secrets-এ উঠে যাবে
-     (আগে local key তৈরি হয়ে থাকলে সেটাই উঠবে)।
-   - তারপর local copy মুছে যাবে।
-   - Password আপনাকে দিতে হবে না, কোথাও দেখাবেও না।
+2. Mini/floating window calculator-এর উপর usable ছিল, split
+   screen-এও (উপরে All Jobs, নিচে calculator) দুটোই চলছিল।
+   কারণ: অন্য window-টা calculator নিজে হলে সেটা হিসাবে ধরা
+   হতো না, তাই session শেষ হতো না, cover-ও বসত না। এখন
+   calculator-এর উপর mini / calculator-এর সঙ্গে split হলেও
+   session শেষ হবে, mini-র জায়গায় plain cover বসবে, split
+   ছেড়ে calculator খুলবে।
 
-Release (এরপর থেকে প্রতিবার)
------------------------------
-./release-ci.sh v3.7.1
+3. Recents card-এ blur/lock cover থাকছিল না। কারণ: session
+   শেষ হলেই Recents খোঁজা বন্ধ হয়ে যেত। এখন locked app
+   থাকলেই Recents cover চলবে।
 
-এটা commit + tag + push করবে। GitHub Actions নিজে signed APK
-build করে Release publish করবে। Local Android SDK-ও লাগবে না।
-অগ্রগতি দেখতে: gh run watch
+Service code v12 — update install-এর পর accessibility একবার
+off/on করলে "App lock v12 active" toast আসার কথা। Toast না
+এলে পুরনো service code চলছে।
 
-সতর্কতা
--------
-GitHub secrets একবার বসলে আর পড়া যায় না, শুধু বদলানো যায়।
-GitHub account/secrets হারালে key-ও হারাবে, তখন আবার একবার
-uninstall/install লাগবে। Account-এর 2FA চালু রাখুন।
+Release: zip extract করে ./release-ci.sh v3.7.3
+তারপর ফোনে auto download হয়ে install modal আসবে।
 
-ফোনে একবার
------------
-পুরনো key নেই বলে পুরনো install-এর উপর update হবে না।
-v3.7.1 release হওয়ার পর একবার:
-1. Black Hole-এর দরকারি ফাইল Download করে বের করুন।
-2. App Lock চালু থাকলে app-এর ভেতর থেকে off করুন।
-3. পুরনো CalNyx uninstall করে GitHub থেকে CalNyx-v3.7.1.apk
-   install করুন।
-এরপর থেকে auto download + install modal-এ update চলবে।
+Zip বিল্ড করে যাচাই করা হয়নি (unverified)।
 
-Zip বিল্ড করে যাচাই করা হয়নি; script-গুলোর bash syntax ও
-workflow YAML check করা হয়েছে।
-
-Update (CI build fail fix): app/build.gradle.kts-এ java.io.File
-লেখায় Gradle-এর `java` extension-এর সঙ্গে ধাক্কা লেগে script
-compile fail হচ্ছিল। Import দিয়ে ঠিক করা হয়েছে। এই zip
-extract করে আবার ./release-ci.sh v3.7.1 চালান — একই tag
-force-push হয়ে workflow আবার চলবে। setup-signing-github.sh
-আবার চালাতে হবে না, key secrets-এই আছে।
+আরও দুটো fix (screenshot):
+- লেখা কাটা: lineHeight 1.2-তেও digit-এর নিচ কাটছিল। এখন
+  1.35 + line-height trim বন্ধ, expression/preview/final তিনটাতেই।
+- √-এর আগের degree edit: tap zone বড় করা হয়েছে (degree, √,
+  '(' আর দুই পাশে বাড়তি জায়গা) — 3-তে tap করলেই degree
+  picker খুলবে।

@@ -603,7 +603,7 @@ class AppLockService : AccessibilityService() {
     // FIX3: bump this on every service-code delivery. The first
     // connect of a new version shows one "App lock vN active"
     // toast, so the user can see the new code is really running.
-    private val SERVICE_CODE_VERSION = 11
+    private val SERVICE_CODE_VERSION = 12
 
     // How long ago the current pending block was set, in ms.
     // Long.MAX_VALUE when there is no timestamp (pending set by an
@@ -1034,14 +1034,15 @@ class AppLockService : AccessibilityService() {
     private fun blockLockedApp(
         pkg: String,
         directDecoy: Boolean = false,
-        exitSplit: Boolean = false
+        exitSplit: Boolean = false,
+        force: Boolean = false
     ) {
         val now = System.currentTimeMillis()
         try {
-            if (lastBlockPkg == pkg && now - lastBlockAt < 1500L &&
+            if (!force && lastBlockPkg == pkg && now - lastBlockAt < 1500L &&
                 AppLockManager.getPending(this) == pkg
             ) return
-            if (lastBlockPkg == pkg &&
+            if (!force && lastBlockPkg == pkg &&
                 AppLockManager.getPending(this) == pkg
             ) {
                 // Re-block of the same app while its block is
@@ -1052,12 +1053,12 @@ class AppLockService : AccessibilityService() {
                 // the phone unusable (2026-12-27 video). Only
                 // re-assert when the decoy never arrived, and
                 // at most once per 10s.
-                if (decoyShowing || miniCoverView != null) {
+                if (!force && (decoyShowing || miniCoverView != null)) {
                     lastBlockAt = now
                     Log.d("CalNyxAppLock", "RE-BLOCK skipped pkg=$pkg (decoy/cover up)")
                     return
                 }
-                if (now - lastBlockAt < 10000L) return
+                if (!force && now - lastBlockAt < 10000L) return
                 lastBlockAt = now
                 Log.d("CalNyxAppLock", "RE-BLOCK pkg=$pkg (decoy never arrived)")
                 showBlockOverlay()
@@ -1281,8 +1282,7 @@ class AppLockService : AccessibilityService() {
         } catch (_: Exception) {
             null
         }
-        val searchRecentsText = checkRecentsText &&
-            (session != null || pending != null)
+        val searchRecentsText = checkRecentsText && locked.isNotEmpty()
         val pkgs = mutableListOf<String>()
         // pkg -> (isMiniWindow, isActiveWindow) for the mini fix.
         val windowState = mutableMapOf<String, Pair<Boolean, Boolean>>()
@@ -1416,7 +1416,7 @@ class AppLockService : AccessibilityService() {
                 // is the focused half. A session only ever allows
                 // the app alone, full screen.
                 val miniOverOther = state != null && state.first &&
-                    appWindowPkgs.any { it != p && it != packageName }
+                    appWindowPkgs.any { it != p }
                 if (!miniOverOther) {
                     if (miniCoverPkg == p) hideMiniCover()
                     Log.d("CalNyxAppLock", "SCAN skip locked pkg=$p (live session)")
@@ -1439,7 +1439,8 @@ class AppLockService : AccessibilityService() {
             val coverable = miniRect != null &&
                 ((miniRect.width() < dm.widthPixels * 0.95f &&
                     miniRect.height() < dm.heightPixels * 0.95f) ||
-                    appWindowPkgs.any { it != p && it != packageName })
+                    sawSplitDivider ||
+                    appWindowPkgs.any { it != p })
             if (miniRect != null && coverable) {
                 Log.d("CalNyxAppLock", "SCAN mini pkg=$p rect=$miniRect split=$sawSplitDivider")
                 // The mini window floats ABOVE the calculator on
@@ -1463,9 +1464,17 @@ class AppLockService : AccessibilityService() {
                 }
                 return
             }
+            // Fullscreen locked window BEHIND the decoy is the
+            // block already working - forcing a re-block every
+            // poll tick would loop. Only an ACTIVE fullscreen
+            // locked window (the video bypass) forces a block.
+            if (windowState[p]?.second != true && decoyShowing) {
+                Log.d("CalNyxAppLock", "SCAN skip locked pkg=$p (behind decoy)")
+                return
+            }
             hideMiniCover()
             Log.d("CalNyxAppLock", "SCAN found locked pkg=$p pkgs=$pkgs")
-            blockLockedApp(p)
+            blockLockedApp(p, force = true)
             return
         }
         // No locked app window at all: any mini cover is stale.
@@ -2277,7 +2286,7 @@ class AppLockService : AccessibilityService() {
             val prefs = getSharedPreferences("calnyx_applock_service", MODE_PRIVATE)
             if (prefs.getInt("service_code_version", 0) != SERVICE_CODE_VERSION) {
                 prefs.edit().putInt("service_code_version", SERVICE_CODE_VERSION).apply()
-                Toast.makeText(this, "App lock v11 active", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "App lock v12 active", Toast.LENGTH_SHORT).show()
             }
         } catch (_: Exception) {
         }
@@ -2565,6 +2574,10 @@ class AppLockService : AccessibilityService() {
                 } catch (_: Exception) {
                 }
                 // Fall through: the normal lock check below runs.
+            } else if (isInMultiWindow()) {
+                Log.d("CalNyxAppLock", "session app in multi-window, scanning pkg=$pkg")
+                scanWindowsForLockedApps()
+                return
             } else {
                 // Refresh lastSeen at most every 30s - the stale
                 // limit is 10 minutes, so writing prefs on every
@@ -2633,7 +2646,8 @@ class AppLockService : AccessibilityService() {
         // more - every exit locks, so a locked app with no live
         // session always shows the decoy calculator.
         Log.d("CalNyxAppLock", "BLOCK pkg=$pkg previous=$previous session=$session")
-        blockLockedApp(pkg)
+        decoyShowing = false
+        blockLockedApp(pkg, force = true)
     }
 
     override fun onDestroy() {

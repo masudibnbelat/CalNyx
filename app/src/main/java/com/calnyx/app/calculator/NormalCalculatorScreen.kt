@@ -229,6 +229,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -719,7 +721,8 @@ Column(
                                                                                                         formattedFinal,
                                                                                                 fontSize =
                                                                                                         adaptiveFinalFontSize,
-                                                                                                lineHeight = (adaptiveFinalFontSize.value * 1.2f).sp, // DISPLAY CUT FIX: same karon, final answer-eo
+                                                                                                lineHeight = (adaptiveFinalFontSize.value * 1.35f).sp, // DISPLAY CUT FIX 2: 1.2-teo niche katto
+ style = TextStyle(lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)),
                                                                                                 fontWeight =
                                                                                                         FontWeight
                                                                                                                 .Normal,
@@ -1086,7 +1089,8 @@ Column(
                                                                                                                         .text,
                                                                                                         fontSize =
                                                                                                                 adaptiveExpressionFontSize,
-                                                                                                                lineHeight = (adaptiveExpressionFontSize.value * 1.2f).sp, // DISPLAY CUT FIX: fontSize-er sathe lineHeight na dile default 24sp lineHeight-e boro digit-er niche kete jay
+                                                                                                                lineHeight = (adaptiveExpressionFontSize.value * 1.35f).sp, // DISPLAY CUT FIX 2: 1.2-teo digit-er niche katto (screenshot)
+ style = TextStyle(lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)),
                                                                                                         fontWeight =
                                                                                                                 FontWeight
                                                                                                                         .Normal,
@@ -1141,10 +1145,11 @@ Column(
                                                                                                                                                         if (degree != null) {
                                                                                                                                                                 val fmtStart = fmt.rawToFmt[rootStart]
                                                                                                                                                                 // degree digits + root sign; '(' stays a caret tap
-                                                                                                                                                                val fmtEnd = (fmtStart + superscriptNumber(degree).length + 1).coerceAtMost(fmt.text.length)
-                                                                                                                                                                val xStart = lr.getHorizontalPosition(fmtStart, true)
-                                                                                                                                                                val xEnd = lr.getHorizontalPosition(fmtEnd, true)
-                                                                                                                                                                if (offset.x in xStart..xEnd) {
+                                                                                                                                                                val fmtEnd = (fmtStart + superscriptNumber(degree).length + 2).coerceAtMost(fmt.text.length)
+                                                                                                                                                                val xStart = lr.getHorizontalPosition(fmtStart, true) - 48f
+                                                                                                                                                                val xEnd = lr.getHorizontalPosition(fmtEnd, true) + 48f
+                                                                                                                                                                val tapFmtOffset = lr.getOffsetForPosition(offset)
+                                                                                                                                                                if (offset.x in xStart..xEnd || tapFmtOffset in fmtStart..fmtEnd) {
                                                                                                                                                                         editRootDegreeRef.value(rootStart, degree)
                                                                                                                                                                         return@detectTapGestures
                                                                                                                                                                 }
@@ -1519,7 +1524,8 @@ drawRoundRect(
                                                                                                 result
                                                                                         ),
                                                                                 fontSize = previewFontSize,
-                                                                                lineHeight = (previewFontSize.value * 1.2f).sp, // DISPLAY CUT FIX: preview-teo
+                                                                                lineHeight = (previewFontSize.value * 1.35f).sp, // DISPLAY CUT FIX 2: preview-teo
+ style = TextStyle(lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)),
                                                                                 color =
                                                                                         // ERROR RED (2026-11-07): when
                                                                                         // "=" fails, result is "Error"
