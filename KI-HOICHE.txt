@@ -97,3 +97,41 @@ v3.7.10 — Recents card দেখা যাচ্ছিল:
 English check-এ Recents ধরা পড়ছিল না, তাই blur cover বসেনি।
 এখন Catalan/বাংলা/Clear all variant-ও ধরা হবে।
 Service v19, release: ./release-ci.sh v3.7.10 (unverified)
+
+v3.7.11 — mini screen আসবেই না:
+Android-এ mini/freeform window তৈরি হওয়া আটকানো যায় না,
+কিন্তু আসামাত্র বন্ধ করা যায়। এখন sequence: mini-র উপরে tap
+(frame expand), তারপর X-এ tap, তারপর swipe করে সরানো।
+আগে শুধু X-এর জায়গায় tap যেত, ছোট অবস্থায় X দেখাই যায় না
+বলে কাজ হচ্ছিল না।
+Service v20, release: ./release-ci.sh v3.7.11 (unverified)
+Accessibility off/on করে "App lock v20 active" toast দেখুন।
+
+v3.7.12 — diagnostic: debug log চালু। Release-এর পর PC-তে
+adb logcat -s CalNyxAppLock চালিয়ে ফোনে mini ও Recents
+পরীক্ষা করে log পাঠাতে হবে।
+Service v21, release: ./release-ci.sh v3.7.12 (unverified)
+
+v3.7.13 — App Lock সরানো হয়েছে (ব্যবহারকারীর সিদ্ধান্ত):
+- App Lock screen, Black Hole-এর App Lock card, notification
+  listener service বাদ
+- Lock enforcement স্থায়ীভাবে বন্ধ, কোনো app আর block হবে না,
+  mini/split/Recents-এও না
+- Clipboard capture আর floating ball আগের মতোই আছে
+  (accessibility service ওগুলোর জন্যই থাকে)
+Service v22, release: ./release-ci.sh v3.7.13 (unverified)
+
+v3.7.14 — full app audit + optimize:
+Fix: Converter বড় result-এর শূন্য কাটা (100 GB -> 1 B হতো),
+nCr/nPr অকারণ cap (200C2 Error হতো), PDF preview OOM crash,
+Third Eye thumbnail full-res decode, App Lock-এর poll loop
+চিরকাল জাগা বন্ধ, accessibility শুধু copy-click event নেবে,
+update scope-এ SupervisorJob।
+বাকি audit finding (factorial/mod regex, percent freeze,
+CalTape guard, Third Eye main-thread কাজ ইত্যাদি) পরের round-এ।
+Service v23, release: ./release-ci.sh v3.7.14 (unverified)
+
+v3.7.15 — calculator লেখা কাটা আবার fix:
+Expression font 20% থেকে 17%, lineHeight 1.5 গুণ, নিচে
+বাড়তি padding — digit-এর নিচ আর preview-র সীমানায় কাটবে না।
+Release: ./release-ci.sh v3.7.15 (unverified)

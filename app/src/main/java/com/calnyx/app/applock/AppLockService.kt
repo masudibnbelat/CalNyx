@@ -603,7 +603,7 @@ class AppLockService : AccessibilityService() {
     // FIX3: bump this on every service-code delivery. The first
     // connect of a new version shows one "App lock vN active"
     // toast, so the user can see the new code is really running.
-    private val SERVICE_CODE_VERSION = 19
+    private val SERVICE_CODE_VERSION = 23
 
     // Optimize (2026-12-27): debug logging off in release -
     // the poll scan logged every 1.2s tick.
@@ -890,10 +890,8 @@ class AppLockService : AccessibilityService() {
     // Throttled; the plain mini cover is the fallback.
     private var lastFreeformCloseAt: Long = 0L
 
-    private fun tapFreeformClose(rect: Rect) {
+    private fun gestureTap(x: Float, y: Float) {
         try {
-            val x = (rect.right - 36).toFloat()
-            val y = (rect.top + 36).toFloat()
             val path = Path()
             path.moveTo(x, y)
             val desc = GestureDescription.Builder()
@@ -902,9 +900,36 @@ class AppLockService : AccessibilityService() {
                 )
                 .build()
             dispatchGesture(desc, null, null)
-            logd("freeform close tap x=$x y=$y rect=$rect")
         } catch (_: Exception) {
         }
+    }
+
+    // Mini window must never stay open over the calculator.
+    // Android cannot stop a freeform window being created,
+    // so close it the moment it appears: tap its top edge to
+    // expand the frame (the X only shows then), tap the X,
+    // then swipe it away as a fallback.
+    private fun tapFreeformClose(rect: Rect) {
+        gestureTap(rect.centerX().toFloat(), (rect.top + 24).toFloat())
+        blockHandler.postDelayed({
+            gestureTap((rect.right - 36).toFloat(), (rect.top + 36).toFloat())
+        }, 450L)
+        blockHandler.postDelayed({
+            try {
+                val cx = rect.centerX().toFloat()
+                val path = Path()
+                path.moveTo(cx, rect.centerY().toFloat())
+                path.lineTo(cx, (rect.top - 220).toFloat())
+                val desc = GestureDescription.Builder()
+                    .addStroke(
+                        GestureDescription.StrokeDescription(path, 0L, 250L)
+                    )
+                    .build()
+                dispatchGesture(desc, null, null)
+            } catch (_: Exception) {
+            }
+        }, 900L)
+        logd("freeform close sequence rect=$rect")
     }
 
     private fun attemptCloseFreeform(rect: Rect) {
@@ -1258,9 +1283,10 @@ class AppLockService : AccessibilityService() {
                 } catch (_: Exception) {
                     true
                 }
-                blockHandler.postDelayed(
-                    this, if (hasLocked) 1200L else 4000L
-                )
+                // App Lock removed: poll loop ends here.
+                if (hasLocked) {
+                    blockHandler.postDelayed(this, 1200L)
+                }
             }
         }
     }
@@ -2358,7 +2384,7 @@ class AppLockService : AccessibilityService() {
             val prefs = getSharedPreferences("calnyx_applock_service", MODE_PRIVATE)
             if (prefs.getInt("service_code_version", 0) != SERVICE_CODE_VERSION) {
                 prefs.edit().putInt("service_code_version", SERVICE_CODE_VERSION).apply()
-                Toast.makeText(this, "App lock v19 active", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "CalNyx service v23 active", Toast.LENGTH_SHORT).show()
             }
         } catch (_: Exception) {
         }

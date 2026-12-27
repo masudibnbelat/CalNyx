@@ -30,6 +30,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -316,7 +317,7 @@ object AppUpdateManager {
         MutableStateFlow<AutoUpdateState>(AutoUpdateState.Idle)
     val autoState: StateFlow<AutoUpdateState> = _autoState
     private var autoJob: Job? = null
-    private val autoScope = CoroutineScope(Dispatchers.IO)
+    private val autoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // Launch-time background check + download. Safe to call
     // again: a running job or a ready download is kept.

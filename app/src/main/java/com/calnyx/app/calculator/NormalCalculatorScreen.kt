@@ -619,7 +619,7 @@ fun NormalCalculatorScreen(
                                 val cornerPct = screenW * 0.07f
                                 // Font %: choto dik-er % (minDim)
                                 // portrait: 78sp / 360 = 21.7%, landscape: 60sp / 360 = 15%
-                                val expressionFontSize = if (isLandscape) (minDim.value * 0.14f * compactFontScale).sp else (minDim.value * 0.20f * compactFontScale).sp // V15: 21.7% -> 20% (3 row-er jonno ektu choto, line upore)
+                                val expressionFontSize = if (isLandscape) (minDim.value * 0.14f * compactFontScale).sp else (minDim.value * 0.17f * compactFontScale).sp // V15: 21.7% -> 20% (3 row-er jonno ektu choto, line upore)
                                 val finalFontSize = if (isLandscape) (minDim.value * 0.178f * compactFontScale).sp else (minDim.value * 0.239f * compactFontScale).sp
                                 val previewFontSize = if (isLandscape) (minDim.value * 0.078f * compactFontScale).sp else (minDim.value * 0.10f * compactFontScale).sp
                                 // FRACTION ROW (V15): choto font (minDim-er 4.8%), height 7% -
@@ -1089,7 +1089,7 @@ Column(
                                                                                                                         .text,
                                                                                                         fontSize =
                                                                                                                 adaptiveExpressionFontSize,
-                                                                                                                lineHeight = (adaptiveExpressionFontSize.value * 1.35f).sp, // DISPLAY CUT FIX 2: 1.2-teo digit-er niche katto (screenshot)
+                                                                                                                lineHeight = (adaptiveExpressionFontSize.value * 1.5f).sp, // DISPLAY CUT FIX 2: 1.2-teo digit-er niche katto (screenshot)
  style = TextStyle(lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)),
                                                                                                         fontWeight =
                                                                                                                 FontWeight
@@ -1117,7 +1117,8 @@ Column(
                                                                                                                                 min =
                                                                                                                                         (screenW - padDispH * 3f)
                                                                                                                         )
-                                                                                                                        .heightIn(min = caretHeightDp) // V10: khali Text-o caret-er soman lomba
+                                                                                                                        .heightIn(min = caretHeightDp * 1.4f)
+.padding(bottom = (minDim * 0.03f))
                                                                                                                         .pointerInput(
                                                                                                                                 Unit
                                                                                                                         ) {

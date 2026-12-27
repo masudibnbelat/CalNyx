@@ -179,7 +179,6 @@ private data class PendingDelete(
 @Composable
 fun BlackHoleScreen(
     onBack: () -> Unit,
-    onOpenAppLock: () -> Unit = {},
     darkTheme: Boolean = isSystemInDarkTheme()
 ) {
     val context = LocalContext.current
@@ -780,51 +779,6 @@ fun BlackHoleScreen(
                             letterSpacing = labelSpacing
                         )
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .shadow(shadowElev, RoundedCornerShape(cardCorner))
-                                .clip(RoundedCornerShape(cardCorner))
-                                .background(cardBg)
-                                .clickable { onOpenAppLock() }
-                                .padding(appLockPad)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Filled.Lock,
-                                    contentDescription = null,
-                                    tint = onPageColor.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(cardIconBig)
-                                )
-                                Spacer(Modifier.width(gapIconW))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "App Lock",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = folderNameFont,
-                                        color = onPageColor
-                                    )
-                                    Spacer(Modifier.height(gap2H))
-                                    val appLockOn = AppLockManager.isEnabled(context)
-                                    val appLockCount = AppLockManager.getLockedPackages(context).size
-                                    Text(
-                                        if (!appLockOn) "Off"
-                                        else if (appLockCount == 0) "On • No apps locked yet"
-                                        else if (appLockCount == 1) "On • 1 app locked"
-                                        else "On • $appLockCount apps locked",
-                                        fontSize = smallFont,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(
-                                    Icons.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(iconBar)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(gapCardH))
                     }
 
                 } else {

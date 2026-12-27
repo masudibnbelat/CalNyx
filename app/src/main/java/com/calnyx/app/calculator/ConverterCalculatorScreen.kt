@@ -424,8 +424,10 @@ private fun trimFormattedNumber(raw: String): String {
         val parts = raw.split('e')
         val mantissa = parts[0].trimEnd('0').trimEnd('.')
         mantissa + "e" + parts[1]
-    } else {
+    } else if (raw.contains('.')) {
         raw.trimEnd('0').trimEnd('.')
+    } else {
+        raw
     }
     return if (trimmed == "-0" || trimmed.isEmpty()) "0" else trimmed
 }

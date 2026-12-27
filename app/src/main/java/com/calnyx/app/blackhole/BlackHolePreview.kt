@@ -369,10 +369,15 @@ private fun PdfPreview(file: File) {
                     synchronized(renderer) {
                         try {
                             renderer.openPage(index).use { page ->
-                                val width = 900
-                                val height = (width.toFloat() *
+                                var width = 900
+                                var height = (width.toFloat() *
                                     page.height / page.width)
                                     .toInt().coerceAtLeast(1)
+                                if (height > 2000) {
+                                    width = (width.toFloat() * 2000 / height)
+                                        .toInt().coerceAtLeast(1)
+                                    height = 2000
+                                }
                                 val bmp = Bitmap.createBitmap(
                                     width, height, Bitmap.Config.ARGB_8888
                                 )

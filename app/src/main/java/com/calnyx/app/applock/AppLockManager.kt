@@ -76,9 +76,10 @@ object AppLockManager {
     @Volatile
     private var cachedLocked: Set<String>? = null
 
-    fun isEnabled(context: Context): Boolean =
-        cachedEnabled ?: prefs(context).getBoolean(KEY_ENABLED, false)
-            .also { cachedEnabled = it }
+    // App Lock removed (2026-12-27, user decision). The
+    // accessibility service stays for clipboard + floating
+    // ball only; lock enforcement is permanently off.
+    fun isEnabled(context: Context): Boolean = false
 
     fun setEnabled(context: Context, enabled: Boolean) {
         cachedEnabled = enabled
@@ -99,7 +100,6 @@ object AppLockManager {
             // Notifications already in the shade from locked
             // apps must be swept the moment App Lock turns on,
             // not only when the listener next reconnects.
-            LockedAppNotificationService.requestSweep()
         }
     }
 
@@ -160,9 +160,7 @@ object AppLockManager {
         return true
     }
 
-    fun getLockedPackages(context: Context): Set<String> =
-        cachedLocked ?: (prefs(context).getStringSet(KEY_LOCKED, emptySet())
-            ?.toSet() ?: emptySet()).also { cachedLocked = it }
+    fun getLockedPackages(context: Context): Set<String> = emptySet()
 
     fun setLocked(context: Context, packageName: String, locked: Boolean) {
         val set = getLockedPackages(context).toMutableSet()
@@ -185,7 +183,6 @@ object AppLockManager {
         if (locked && !isEnabled(context)) setEnabled(context, true)
         // A newly locked app's sitting notifications are swept
         // at once, not left visible until the next reconnect.
-        if (locked) LockedAppNotificationService.requestSweep()
     }
 
     fun isLocked(context: Context, packageName: String): Boolean =

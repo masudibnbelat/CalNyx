@@ -1000,19 +1000,23 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun permutations(n: Double, r: Double): Double? {
         if (n % 1.0 != 0.0 || r % 1.0 != 0.0) return null
-        if (n < 0.0 || r < 0.0 || r > n || n > 170.0) return null
+        if (n < 0.0 || r < 0.0 || r > n) return null
         var result = 1.0
-        for (i in 0 until r.toInt()) result *= (n - i)
+        for (i in 0 until r.toInt()) {
+            result *= (n - i)
+            if (!result.isFinite()) return null
+        }
         return result
     }
 
     private fun combinations(n: Double, r: Double): Double? {
         if (n % 1.0 != 0.0 || r % 1.0 != 0.0) return null
-        if (n < 0.0 || r < 0.0 || r > n || n > 170.0) return null
+        if (n < 0.0 || r < 0.0 || r > n) return null
         val k = minOf(r, n - r).toInt()
         var result = 1.0
         for (i in 1..k) {
             result = result * (n - k + i) / i
+            if (!result.isFinite()) return null
         }
         return result
     }

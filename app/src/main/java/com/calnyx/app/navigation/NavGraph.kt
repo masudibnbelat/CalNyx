@@ -293,7 +293,6 @@ import com.calnyx.app.ball.FloatingBallService
 import com.calnyx.app.moan.MoanControlPrefs
 import com.calnyx.app.navigation.NavStateDatabase
 import com.calnyx.app.spy.SpyScreen
-import com.calnyx.app.applock.AppLockScreen
 import com.calnyx.app.hardcore.HardcoreScreen
 import com.calnyx.app.moan.MoanScreen
 import com.calnyx.app.network.NetworkScreen
@@ -1129,18 +1128,9 @@ fun CalNyxNavGraph(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                 composable(Screen.BlackHole.route) {
                     BlackHoleScreen(
                             onBack = { navController.popBackStack() },
-                            onOpenAppLock = { navController.navigate(Screen.AppLock.route) },
                             // THEME (2026-11-06): BlackHole follows the app's
                             // own toggle, not the system theme. No drawer
                             // here — it stays hidden, no menu trace.
-                            darkTheme = darkTheme
-                    )
-                }
-                composable(Screen.AppLock.route) {
-                    AppLockScreen(
-                            onBack = { navController.popBackStack() },
-                            // THEME (2026-11-06): app toggle, not system.
-                            // No drawer here — hidden screen.
                             darkTheme = darkTheme
                     )
                 }

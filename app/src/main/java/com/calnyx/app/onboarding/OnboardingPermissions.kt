@@ -67,7 +67,6 @@ import com.calnyx.app.icons.VolumeOff
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
 import com.calnyx.app.applock.AppLockManager
-import com.calnyx.app.applock.LockedAppNotificationService
 import com.calnyx.app.navigation.Screen
 
 enum class PermissionKind {
@@ -227,8 +226,8 @@ object OnboardingPermissions {
                 }
                 "accessibility" -> AppLockManager.isAccessibilityEnabled(context)
                 "install_updates" -> context.packageManager.canRequestPackageInstalls()
-                "notification_access" -> LockedAppNotificationService.isNotificationAccessGranted(context)
-                ID_HIDE_OVERLAY_NOTIFICATION -> LockedAppNotificationService.isOverlayNotificationHidden(context)
+                "notification_access" -> true // App Lock removed, not needed
+                ID_HIDE_OVERLAY_NOTIFICATION -> false
                 "battery" -> {
                     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
                     pm.isIgnoringBatteryOptimizations(context.packageName)
@@ -257,14 +256,6 @@ object OnboardingPermissions {
     fun setToggle(context: Context, permission: AppPermission, value: Boolean) {
         try {
             when (permission.id) {
-                ID_HIDE_OVERLAY_NOTIFICATION -> {
-                    if (value && !LockedAppNotificationService.isNotificationAccessGranted(context)) {
-                        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                        context.startActivity(intent)
-                        return
-                    }
-                    LockedAppNotificationService.setOverlayNotificationHidden(context, value)
-                }
             }
         } catch (_: Exception) {
         }

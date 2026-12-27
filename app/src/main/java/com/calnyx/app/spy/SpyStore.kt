@@ -355,7 +355,7 @@ object SpyStore {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(tmp.absolutePath)
-                val frame = retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                val frame = retriever.getScaledFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 320)
                     ?: return null
                 val scaled = if (frame.width > 320) {
                     val h = (frame.height * 320.0 / frame.width).toInt()
