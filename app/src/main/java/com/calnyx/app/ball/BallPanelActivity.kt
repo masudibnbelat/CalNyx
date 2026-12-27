@@ -283,6 +283,17 @@ class BallPanelActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // No black bars top/bottom (2026-12-27): draw behind
+        // the status and navigation bars, fully transparent.
+        try {
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            window.setDimAmount(0f)
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(
+                window, false
+            )
+        } catch (_: Exception) {
+        }
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
@@ -337,13 +348,12 @@ class BallPanelActivity : ComponentActivity() {
                 AnimatedVisibility(
                     visible = panelVisible,
                     enter = fadeIn(
-                        animationSpec = androidx.compose.animation.core.tween(
-                            220, easing = FastOutSlowInEasing
-                        )
+                        animationSpec = androidx.compose.animation.core.tween(160)
                     ) + scaleIn(
-                        initialScale = 0.92f,
-                        animationSpec = androidx.compose.animation.core.tween(
-                            220, easing = FastOutSlowInEasing
+                        initialScale = 0.85f,
+                        animationSpec = spring(
+                            dampingRatio = 0.62f,
+                            stiffness = 380f
                         )
                     ),
                     exit = fadeOut(

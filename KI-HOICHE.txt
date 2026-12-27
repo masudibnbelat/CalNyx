@@ -135,3 +135,36 @@ v3.7.15 — calculator লেখা কাটা আবার fix:
 Expression font 20% থেকে 17%, lineHeight 1.5 গুণ, নিচে
 বাড়তি padding — digit-এর নিচ আর preview-র সীমানায় কাটবে না।
 Release: ./release-ci.sh v3.7.15 (unverified)
+
+v3.7.16 — ball panel-এর উপরে/নিচে কালো bar বাদ:
+Panel এখন status/navigation bar-এর পেছনেও আঁকবে, দুটোই
+transparent, dim শূন্য — শুধু card-টাই দেখা যাবে।
+Release: ./release-ci.sh v3.7.16 (unverified)
+
+v3.7.17 — ball animation/flexible:
+Panel খোলায় spring animation (হালকা bounce), ball edge-এ
+snap-এ overshoot ease। Drag smoothing আর press scale আগেই
+ছিল। Release: ./release-ci.sh v3.7.17 (unverified)
+
+v3.7.18 — ball tap animation + smooth:
+Tap-এ ball ছোট হয়ে bounce নিয়ে ফিরবে, drag follow আরও
+smooth (0.8), position না বদলালে layout update বাদ।
+Release: ./release-ci.sh v3.7.18 (unverified)
+
+v3.7.19 — About text বাদ + icon রঙ বাড়ানো:
+About-এর বর্ণনা paragraph বাদ, icon-এর নিচের নাম (Default/
+Black/Green) বাদ। নতুন icon রঙ: Blue, Purple, Orange,
+Pink, Red, Teal — মোট ৯টা, ৩টা করে সারিতে।
+Release: ./release-ci.sh v3.7.19 (unverified)
+
+v3.7.20 — অপ্রয়োজনীয় permission বাদ:
+Camera, Microphone, Notification access, Hide overlay
+notification — About তালিকা ও manifest দুই জায়গা থেকেই বাদ।
+Third Eye video record আর হবে না (আপনার সিদ্ধান্ত অনুযায়ী)।
+Release: ./release-ci.sh v3.7.20 (unverified)
+
+v3.7.21 — About page নতুন modern design:
+Width প্রায় full (margin ~8dp), hero card-এ theme gradient,
+corner আরও গোল, icon preview বড়, animation দ্রুত ও মসৃণ,
+permissions তালিকা remember-এ।
+Release: ./release-ci.sh v3.7.21 (unverified)

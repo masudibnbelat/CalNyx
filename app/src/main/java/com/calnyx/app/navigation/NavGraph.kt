@@ -251,6 +251,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1580,11 +1581,23 @@ private fun AppIconPreview(variant: String, size: Dp) {
     val bg = when (variant) {
         "black" -> Color.Black
         "green" -> Color(0xFFE1F0E8)
+        "blue" -> Color(0xFFE1EAF6)
+        "purple" -> Color(0xFFECE5F7)
+        "orange" -> Color(0xFFFBEAD9)
+        "pink" -> Color(0xFFF9E3EC)
+        "red" -> Color(0xFFF9E3E3)
+        "teal" -> Color(0xFFDFF2F2)
         else -> Color.White
     }
     val circle = when (variant) {
         "black" -> Color.White
         "green" -> Color(0xFF10543C)
+        "blue" -> Color(0xFF144A8A)
+        "purple" -> Color(0xFF4B2A85)
+        "orange" -> Color(0xFF9A4A08)
+        "pink" -> Color(0xFF8A2450)
+        "red" -> Color(0xFF8A1F1F)
+        "teal" -> Color(0xFF0E5A5A)
         else -> Color.Black
     }
     val symbol = if (variant == "black") Color.Black else Color.White
@@ -1641,23 +1654,24 @@ private fun AboutPage(
     val border = colorScheme.outline
     val muted = colorScheme.onSurfaceVariant
     // % sizes (screenMin = smaller screen side).
-    val pad = screenMin * 0.056f        // 20dp
+    val pad = screenMin * 0.045f
     val gap = screenMin * 0.033f        // 12dp
     val gapSm = screenMin * 0.022f      // 8dp
-    val corner = screenMin * 0.067f     // 24dp
-    val cornerSm = screenMin * 0.044f   // 16dp
-    val heroIcon = screenMin * 0.24f    // 86dp
+    val corner = screenMin * 0.083f
+    val cornerSm = screenMin * 0.056f
+    val heroIcon = screenMin * 0.29f
     val iconMd = screenMin * 0.061f     // 22dp
     val iconLg = screenMin * 0.067f     // 24dp
     val iconXs = screenMin * 0.056f     // 20dp
     val badge = screenMin * 0.125f      // 45dp
     val btnH = screenMin * 0.14f        // 50dp
-    val fTitle = (screenMin.value * 0.072f).sp  // 26sp
+    val fTitle = (screenMin.value * 0.09f).sp
     val fHead = (screenMin.value * 0.047f).sp   // 17sp
     val fBtn = (screenMin.value * 0.042f).sp    // 15sp
     val fBody = (screenMin.value * 0.039f).sp   // 14sp
     val fSub = (screenMin.value * 0.036f).sp    // 13sp
 
+    val permissions = remember { OnboardingPermissions.all() }
     // Permissions state, refreshed after grants and on resume.
     var permStates by remember {
         mutableStateOf(OnboardingPermissions.checkAll(context))
@@ -1712,6 +1726,12 @@ private fun AboutPage(
             when {
                 aliasEnabled(".MainActivityBlack") -> "black"
                 aliasEnabled(".MainActivityGreen") -> "green"
+                aliasEnabled(".MainActivityBlue") -> "blue"
+                aliasEnabled(".MainActivityPurple") -> "purple"
+                aliasEnabled(".MainActivityOrange") -> "orange"
+                aliasEnabled(".MainActivityPink") -> "pink"
+                aliasEnabled(".MainActivityRed") -> "red"
+                aliasEnabled(".MainActivityTeal") -> "teal"
                 else -> "default"
             }
         )
@@ -1723,7 +1743,13 @@ private fun AboutPage(
             val aliases = mapOf(
                 "default" to ".MainActivityDefault",
                 "black" to ".MainActivityBlack",
-                "green" to ".MainActivityGreen"
+                "green" to ".MainActivityGreen",
+                "blue" to ".MainActivityBlue",
+                "purple" to ".MainActivityPurple",
+                "orange" to ".MainActivityOrange",
+                "pink" to ".MainActivityPink",
+                "red" to ".MainActivityRed",
+                "teal" to ".MainActivityTeal"
             )
             // Enable the chosen alias first so the launcher never
             // sees zero icons, then disable the other two.
@@ -1765,7 +1791,7 @@ private fun AboutPage(
     LaunchedEffect(Unit) {
         for (next in 1..4) {
             stage = next
-            delay(110)
+            delay(80)
         }
     }
 
@@ -1799,21 +1825,31 @@ private fun AboutPage(
             Column(
                     modifier = Modifier.fillMaxWidth().weight(1f)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = pad, vertical = gap),
+                            .padding(horizontal = gapSm, vertical = gapSm),
                     verticalArrangement = Arrangement.spacedBy(gap)
             ) {
                 // ---------- HERO ----------
                 AnimatedVisibility(
                     visible = stage >= 1,
-                    enter = fadeIn(tween(420)) +
-                        slideInVertically(tween(420)) { it / 6 }
+                    enter = fadeIn(tween(360)) +
+                        slideInVertically(tween(360)) { it / 8 }
                 ) {
                     Column(
                             modifier = Modifier.fillMaxWidth()
+                                    .shadow(gapSm, RoundedCornerShape(corner))
                                     .clip(RoundedCornerShape(corner))
-                                    .background(cardBg)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                colorScheme.primaryContainer,
+                                                cardBg,
+                                                colorScheme.secondaryContainer
+                                            )
+                                        )
+                                    )
                                     .border(
-                                        1.dp, border,
+                                        1.dp,
+                                        border.copy(alpha = 0.35f),
                                         RoundedCornerShape(corner)
                                     )
                                     .padding(pad),
@@ -1854,18 +1890,6 @@ private fun AboutPage(
                                 )
                             }
                         }
-                        Text(
-                                text = "An all-in-one calculator — Normal, " +
-                                    "Scientific, CalTape, Converter, Base " +
-                                    "System and ICT — with a hidden Black " +
-                                    "Hole vault, App Lock, a floating ball, " +
-                                    "Third Eye recording and Clipboard " +
-                                    "history. Everything works offline " +
-                                    "and stays on this phone.",
-                                fontSize = fBody,
-                                color = muted,
-                                textAlign = TextAlign.Center
-                        )
                         Spacer(modifier = Modifier.height(gapSm))
                         Box(
                                 modifier = Modifier.fillMaxWidth()
@@ -1900,15 +1924,16 @@ private fun AboutPage(
                 // ---------- APP ICON ----------
                 AnimatedVisibility(
                     visible = stage >= 2,
-                    enter = fadeIn(tween(420)) +
-                        slideInVertically(tween(420)) { it / 6 }
+                    enter = fadeIn(tween(360)) +
+                        slideInVertically(tween(360)) { it / 8 }
                 ) {
                     Column(
                             modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(corner))
                                     .background(cardBg)
                                     .border(
-                                        1.dp, border,
+                                        1.dp,
+                                        border.copy(alpha = 0.35f),
                                         RoundedCornerShape(corner)
                                     )
                                     .padding(pad),
@@ -1929,16 +1954,17 @@ private fun AboutPage(
                                     color = muted
                             )
                         }
+                        listOf(
+                            "default", "black", "green",
+                            "blue", "purple", "orange",
+                            "pink", "red", "teal"
+                        ).chunked(3).forEach { rowVariants ->
                         Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement =
                                     Arrangement.spacedBy(gap)
                         ) {
-                            listOf(
-                                "default" to "Default",
-                                "black" to "Black",
-                                "green" to "Green"
-                            ).forEach { (variant, label) ->
+                            rowVariants.forEach { variant ->
                                 val selected = selectedIcon == variant
                                 val optionScale by animateFloatAsState(
                                     targetValue = if (selected) 1.04f
@@ -1984,7 +2010,7 @@ private fun AboutPage(
                                 ) {
                                     AppIconPreview(
                                         variant = variant,
-                                        size = screenMin * 0.17f
+                                        size = screenMin * 0.20f
                                     )
                                     Row(
                                         verticalAlignment =
@@ -2003,35 +2029,27 @@ private fun AboutPage(
                                                     .width(gapSm / 2)
                                             )
                                         }
-                                        Text(
-                                                text = label,
-                                                fontSize = fBtn,
-                                                fontWeight = if (selected) {
-                                                    FontWeight.Bold
-                                                } else {
-                                                    FontWeight.Medium
-                                                },
-                                                color = onPageColor
-                                        )
                                     }
                                 }
                             }
                         }
                     }
+                        }
                 }
 
                 // ---------- PERMISSIONS ----------
                 AnimatedVisibility(
                     visible = stage >= 3,
-                    enter = fadeIn(tween(420)) +
-                        slideInVertically(tween(420)) { it / 6 }
+                    enter = fadeIn(tween(360)) +
+                        slideInVertically(tween(360)) { it / 8 }
                 ) {
                     Column(
                             modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(corner))
                                     .background(cardBg)
                                     .border(
-                                        1.dp, border,
+                                        1.dp,
+                                        border.copy(alpha = 0.35f),
                                         RoundedCornerShape(corner)
                                     )
                                     .padding(pad),
@@ -2053,7 +2071,7 @@ private fun AboutPage(
                             )
                         }
                         Spacer(modifier = Modifier.height(gapSm))
-                        OnboardingPermissions.all()
+                        permissions
                             .forEachIndexed { index, permission ->
                                 val granted =
                                     permStates[permission.id] == true
@@ -2224,15 +2242,16 @@ private fun AboutPage(
                 // ---------- DEVELOPER CONTACT ----------
                 AnimatedVisibility(
                     visible = stage >= 4,
-                    enter = fadeIn(tween(420)) +
-                        slideInVertically(tween(420)) { it / 6 }
+                    enter = fadeIn(tween(360)) +
+                        slideInVertically(tween(360)) { it / 8 }
                 ) {
                     Column(
                             modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(corner))
                                     .background(cardBg)
                                     .border(
-                                        1.dp, border,
+                                        1.dp,
+                                        border.copy(alpha = 0.35f),
                                         RoundedCornerShape(corner)
                                     )
                                     .padding(pad),

@@ -98,22 +98,6 @@ object OnboardingPermissions {
 
     fun all(): List<AppPermission> = listOf(
         AppPermission(
-            id = "camera",
-            title = "Camera",
-            description = "Third Eye records videos with the front or back camera.",
-            icon = Icons.Default.CameraAlt,
-            kind = PermissionKind.RUNTIME,
-            runtimePermissions = listOf(Manifest.permission.CAMERA)
-        ),
-        AppPermission(
-            id = "microphone",
-            title = "Microphone",
-            description = "Records sound with Third Eye videos, so recordings have audio.",
-            icon = Icons.Default.Mic,
-            kind = PermissionKind.RUNTIME,
-            runtimePermissions = listOf(Manifest.permission.RECORD_AUDIO)
-        ),
-        AppPermission(
             id = "media",
             title = "Media",
             description = "Shows your photos, videos and audio by album in the Black Hole media manager, so you can pick what to hide.",
@@ -128,22 +112,6 @@ object OnboardingPermissions {
             } else {
                 listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
-        ),
-        AppPermission(
-            id = "notification_access",
-            title = "Notification access",
-            description = "Hides notifications from locked apps, so a locked app's messages never show in the shade or on the lock screen.",
-            icon = Icons.Default.VisibilityOff,
-            kind = PermissionKind.SETTINGS,
-            settingsAction = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
-        ),
-        AppPermission(
-            id = ID_HIDE_OVERLAY_NOTIFICATION,
-            title = "Hide overlay notification",
-            description = "Hides the Android System notification 'CalNyx is displaying over other apps' while the floating ball is showing. Needs Notification access to work.",
-            icon = Icons.Default.NotificationsOff,
-            kind = PermissionKind.TOGGLE,
-            optional = true
         ),
         AppPermission(
             id = "overlay",

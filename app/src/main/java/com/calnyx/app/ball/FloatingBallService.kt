@@ -284,7 +284,7 @@ class FloatingBallService : Service() {
                 .coerceIn(SNAP_ANIM_MIN_MS, SNAP_ANIM_MAX_MS)
             // Fast-out, slow-in: starts moving at once, then
             // settles into the edge instead of stopping dead.
-            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            interpolator = OvershootInterpolator(0.9f)
             addUpdateListener {
                 try {
                     p.x = it.animatedValue as Int
@@ -746,7 +746,7 @@ class FloatingBallService : Service() {
                     dragging = false
                     smoothX = p.x.toFloat()
                     smoothY = p.y.toFloat()
-                    pressScale(0.92f, 60L)
+                    pressScale(0.85f, 90L)
                     try {
                         view.performHapticFeedback(
                             HapticFeedbackConstants.VIRTUAL_KEY
@@ -781,14 +781,18 @@ class FloatingBallService : Service() {
                     }
                     val targetX = startX + (event.rawX - downX)
                     val targetY = startY + (event.rawY - downY)
-                    smoothX += (targetX - smoothX) * 0.65f
-                    smoothY += (targetY - smoothY) * 0.65f
-                    p.x = kotlin.math.round(smoothX).toInt()
-                    p.y = kotlin.math.round(smoothY).toInt()
-                    clampDragPosition(p, sizeNow)
-                    try {
-                        wm.updateViewLayout(view, p)
-                    } catch (_: Exception) {
+                    smoothX += (targetX - smoothX) * 0.8f
+                    smoothY += (targetY - smoothY) * 0.8f
+                    val newX = kotlin.math.round(smoothX).toInt()
+                    val newY = kotlin.math.round(smoothY).toInt()
+                    if (newX != p.x || newY != p.y) {
+                        p.x = newX
+                        p.y = newY
+                        clampDragPosition(p, sizeNow)
+                        try {
+                            wm.updateViewLayout(view, p)
+                        } catch (_: Exception) {
+                        }
                     }
                     true
                 }
@@ -798,7 +802,7 @@ class FloatingBallService : Service() {
                     val velocityX = velocityTracker?.xVelocity ?: 0f
                     velocityTracker?.recycle()
                     velocityTracker = null
-                    pressScale(1f, 160L, overshoot = true)
+                    pressScale(1f, 260L, overshoot = true)
                     if (!dragging) {
                         if (isTucked) {
                             cancelPendingSingleTap()
