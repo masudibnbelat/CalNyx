@@ -149,6 +149,36 @@ command -v gh >/dev/null 2>&1 || die "GitHub CLI (gh) not found.
 Install it from https://cli.github.com then run: gh auth login"
 gh auth status >/dev/null 2>&1 || die "GitHub CLI is not logged in. Run: gh auth login"
 
+# PUSH FIX (2026-12-27): the build succeeded and only then did
+# "git push" die with "Permission denied (publickey)" - origin
+# was SSH but this machine has no SSH key GitHub accepts (fresh
+# Arch install), while gh was already logged in. Check push
+# access BEFORE commit/tag/build: if SSH auth fails, switch
+# origin to HTTPS and let gh's credential helper do the push.
+ORIGIN_URL="$(git remote get-url origin)"
+case "$ORIGIN_URL" in
+    git@github.com:*|ssh://git@github.com/*)
+        SSH_OUT="$(ssh -T -o BatchMode=yes -o ConnectTimeout=5 \
+            -o StrictHostKeyChecking=accept-new git@github.com 2>&1 || true)"
+        case "$SSH_OUT" in
+            *"successfully authenticated"*) ;;
+            *)
+                REPO_PATH="${ORIGIN_URL#git@github.com:}"
+                REPO_PATH="${REPO_PATH#ssh://git@github.com/}"
+                say "SSH key not accepted by GitHub - switching origin to HTTPS (gh login)..."
+                gh auth setup-git >/dev/null 2>&1 || true
+                git remote set-url origin "https://github.com/$REPO_PATH"
+                echo "origin is now https://github.com/$REPO_PATH"
+                ;;
+        esac
+        ;;
+esac
+git push --dry-run origin "HEAD:$BRANCH" >/dev/null 2>&1 \
+    || die "Push to origin would fail (auth or non-fast-forward). Fix first, then re-run:
+  gh auth login && gh auth setup-git
+  git remote set-url origin https://github.com/masudibnbelat/CalNyx.git
+or add an SSH key: ssh-keygen -t ed25519 && gh ssh-key add ~/.ssh/id_ed25519.pub"
+
 # ---------- preflight: Android SDK ----------
 # SDK FIX (2026-12-27): /opt/android-sdk from the Arch package is
 # read-only for the user and its old tools/bin/sdkmanager crashes
@@ -330,8 +360,17 @@ if [ ! -x ./gradlew ]; then
 fi
 
 # ---------- tag must be free (unless resuming) ----------
+# A local tag left by a run that built fine but failed to push
+# is a resume, not an error - even when the version was given
+# explicitly. The tag section below moves it onto HEAD if a fix
+# commit landed since. Only a tag already on GitHub pointing
+# elsewhere is fatal (checked there via ls-remote).
 if [ "$RESUME" -eq 0 ] && git rev-parse "$VERSION" >/dev/null 2>&1; then
-    die "Tag $VERSION already exists. Pick another version: ./release.sh vX.Y.Z"
+    if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
+        die "Tag $VERSION is already on GitHub. Pick another version: ./release.sh vX.Y.Z"
+    fi
+    RESUME=1
+    say "Local tag $VERSION exists but is not on GitHub - resuming that release."
 fi
 
 # ---------- commit ----------
