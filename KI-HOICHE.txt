@@ -44,3 +44,10 @@ v3.7.1 release হওয়ার পর একবার:
 
 Zip বিল্ড করে যাচাই করা হয়নি; script-গুলোর bash syntax ও
 workflow YAML check করা হয়েছে।
+
+Update (CI build fail fix): app/build.gradle.kts-এ java.io.File
+লেখায় Gradle-এর `java` extension-এর সঙ্গে ধাক্কা লেগে script
+compile fail হচ্ছিল। Import দিয়ে ঠিক করা হয়েছে। এই zip
+extract করে আবার ./release-ci.sh v3.7.1 চালান — একই tag
+force-push হয়ে workflow আবার চলবে। setup-signing-github.sh
+আবার চালাতে হবে না, key secrets-এই আছে।

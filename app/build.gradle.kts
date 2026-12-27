@@ -1,3 +1,7 @@
+import java.io.File
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // No org.jetbrains.kotlin.android: AGP 9 has built-in Kotlin.
@@ -60,13 +64,13 @@ val appVersionCode: Int = gitText("rev-list", "--count", "HEAD").toIntOrNull() ?
 // bootstraps it from the current debug keystore once, so the
 // key stays the same). Debug signing is only a last-resort
 // fallback when no signing.properties exists anywhere.
-val signingPropsFile: java.io.File? = listOf(
-    java.io.File(System.getProperty("user.home"), ".config/calnyx/signing.properties"),
+val signingPropsFile: File? = listOf(
+    File(System.getProperty("user.home"), ".config/calnyx/signing.properties"),
     rootProject.file("signing.properties"),
     rootProject.file("keystore.properties"),
 ).firstOrNull { it.exists() }
-val signingProps = java.util.Properties().apply {
-    signingPropsFile?.let { load(java.io.FileInputStream(it)) }
+val signingProps = Properties().apply {
+    signingPropsFile?.let { load(FileInputStream(it)) }
 }
 
 // Permanent guard: a release build must never silently fall
@@ -113,9 +117,9 @@ android {
         create("release") {
             if (signingPropsFile != null) {
                 val storePath = signingProps.getProperty("storeFile") ?: ""
-                val store = java.io.File(storePath)
+                val store = File(storePath)
                 storeFile = if (store.isAbsolute) store
-                    else java.io.File(signingPropsFile.parentFile, storePath)
+                    else File(signingPropsFile.parentFile, storePath)
                 storePassword = signingProps.getProperty("storePassword")
                 keyAlias = signingProps.getProperty("keyAlias")
                 keyPassword = signingProps.getProperty("keyPassword")
