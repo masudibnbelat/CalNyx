@@ -50,6 +50,40 @@ val appVersionName: String =
         .ifEmpty { "1.0.0" }
 val appVersionCode: Int = gitText("rev-list", "--count", "HEAD").toIntOrNull() ?: 1
 
+// SIGNING FIX (2026-12-27): release used the DEBUG signing config.
+// The debug keystore is per-machine (~/.android/debug.keystore,
+// auto-generated), so after the Arch reinstall a NEW debug key
+// signed v3.7.0 and the phone rejected the update over the old
+// install: INSTALL_FAILED_UPDATE_INCOMPATIBLE. Now a real
+// signing config is read from ~/.config/calnyx/signing.properties
+// (outside the project, survives re-extracts; release.sh
+// bootstraps it from the current debug keystore once, so the
+// key stays the same). Debug signing is only a last-resort
+// fallback when no signing.properties exists anywhere.
+val signingPropsFile: java.io.File? = listOf(
+    java.io.File(System.getProperty("user.home"), ".config/calnyx/signing.properties"),
+    rootProject.file("signing.properties"),
+    rootProject.file("keystore.properties"),
+).firstOrNull { it.exists() }
+val signingProps = java.util.Properties().apply {
+    signingPropsFile?.let { load(java.io.FileInputStream(it)) }
+}
+
+// Permanent guard: a release build must never silently fall
+// back to a machine-local debug key again. release.sh creates
+// ~/.config/calnyx/signing.properties on first run.
+if (signingPropsFile == null &&
+    gradle.startParameter.taskNames.any {
+        it.contains("assembleRelease") || it.contains("bundleRelease")
+    }
+) {
+    throw GradleException(
+        "No signing.properties found (~/.config/calnyx/). " +
+            "Run ./release.sh once - it preserves the signing " +
+            "key there - or restore that folder from backup."
+    )
+}
+
 android {
     namespace = "com.calnyx.app"
     // Compose UI 1.13.1 requires compileSdk 37.1 or later
@@ -75,9 +109,27 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            if (signingPropsFile != null) {
+                val storePath = signingProps.getProperty("storeFile") ?: ""
+                val store = java.io.File(storePath)
+                storeFile = if (store.isAbsolute) store
+                    else java.io.File(signingPropsFile.parentFile, storePath)
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (signingPropsFile != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
 

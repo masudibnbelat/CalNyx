@@ -179,6 +179,58 @@ git push --dry-run origin "HEAD:$BRANCH" >/dev/null 2>&1 \
   git remote set-url origin https://github.com/masudibnbelat/CalNyx.git
 or add an SSH key: ssh-keygen -t ed25519 && gh ssh-key add ~/.ssh/id_ed25519.pub"
 
+# ---------- preflight: signing key ----------
+# SIGNING FIX (2026-12-27): the old debug key is lost, so a
+# proper release key is generated ONCE here and then reused
+# forever - no key to type, ever again. It lives outside the
+# project in ~/.config/calnyx with a second copy in
+# ~/calnyx-signing-backup. A preserved debug key from the
+# earlier fix (alias androiddebugkey) is replaced by the new
+# proper key, and the recorded cert fingerprint is reset.
+SIGN_DIR="$HOME/.config/calnyx"
+SIGN_PROPS="$SIGN_DIR/signing.properties"
+if [ -f "$SIGN_PROPS" ] && grep -q '^keyAlias=androiddebugkey' "$SIGN_PROPS"; then
+    say "Replacing preserved debug key with a proper release key (one time)..."
+    rm -f "$SIGN_PROPS" "$SIGN_DIR/calnyx.jks" "$SIGN_DIR/cert-sha256.txt"
+    rm -rf "$HOME/calnyx-signing-backup"
+fi
+if [ ! -f "$SIGN_PROPS" ] && [ ! -f signing.properties ] && [ ! -f keystore.properties ]; then
+    command -v keytool >/dev/null 2>&1 \
+        || die "keytool not found - install JDK 17+ (it provides keytool) and re-run."
+    mkdir -p "$SIGN_DIR"
+    if command -v openssl >/dev/null 2>&1; then
+        SIGN_PASS="$(openssl rand -hex 24)"
+    else
+        SIGN_PASS="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    fi
+    say "Generating permanent CalNyx release signing key (one time)..."
+    keytool -genkeypair -v \
+        -keystore "$SIGN_DIR/calnyx.jks" \
+        -alias calnyx \
+        -keyalg RSA -keysize 2048 -validity 10000 \
+        -storepass "$SIGN_PASS" -keypass "$SIGN_PASS" \
+        -dname "CN=CalNyx, O=masudibnbelat, C=BD" >/dev/null 2>&1 \
+        || die "Could not generate the signing key with keytool."
+    printf 'storeFile=calnyx.jks\nstorePassword=%s\nkeyAlias=calnyx\nkeyPassword=%s\n' \
+        "$SIGN_PASS" "$SIGN_PASS" > "$SIGN_PROPS"
+    unset SIGN_PASS
+    chmod 600 "$SIGN_DIR/calnyx.jks" "$SIGN_PROPS" 2>/dev/null || true
+    mkdir -p "$HOME/calnyx-signing-backup"
+    cp "$SIGN_DIR/calnyx.jks" "$SIGN_PROPS" "$HOME/calnyx-signing-backup/"
+    chmod 600 "$HOME/calnyx-signing-backup/"* 2>/dev/null || true
+    say "Permanent signing key created in $SIGN_DIR (+ backup in ~/calnyx-signing-backup)"
+    warn "Keep a copy of ~/calnyx-signing-backup somewhere safe (USB/cloud). Losing both copies breaks updates again."
+fi
+
+if [ -f "$SIGN_PROPS" ] && [ ! -f "$SIGN_DIR/calnyx.jks" ]; then
+    if [ -f "$HOME/calnyx-signing-backup/calnyx.jks" ]; then
+        cp "$HOME/calnyx-signing-backup/calnyx.jks" "$SIGN_DIR/calnyx.jks"
+        say "Signing key restored from ~/calnyx-signing-backup"
+    else
+        die "signing.properties exists but $SIGN_DIR/calnyx.jks is missing and no backup found. Restore the key - building with a new key would break updates."
+    fi
+fi
+
 # ---------- preflight: Android SDK ----------
 # SDK FIX (2026-12-27): /opt/android-sdk from the Arch package is
 # read-only for the user and its old tools/bin/sdkmanager crashes
@@ -412,6 +464,32 @@ BUILT_APK="app/build/outputs/apk/release/app-release.apk"
 [ -f "$BUILT_APK" ] || die "Build finished but APK not found at $BUILT_APK"
 cp -f "$BUILT_APK" "$APK_NAME"
 echo "APK ready: $APK_NAME ($(du -h "$APK_NAME" | cut -f1))"
+
+# Cert fingerprint guard: if the signing key ever changes, stop
+# BEFORE push/release instead of publishing an APK no installed
+# copy can update to.
+APKSIGNER=""
+for CANDIDATE in \
+    "$SDK_DIR/build-tools/36.0.0/apksigner" \
+    "$SDK_DIR/build-tools/36.0.0/apksigner.bat"; do
+    if [ -f "$CANDIDATE" ]; then APKSIGNER="$CANDIDATE"; break; fi
+done
+if [ -n "$APKSIGNER" ]; then
+    CERT_SHA="$("$APKSIGNER" verify --print-certs "$APK_NAME" 2>/dev/null \
+        | sed -n 's/.*SHA-256 digest: //p' | head -n 1 | tr -d ' \r')"
+    if [ -n "$CERT_SHA" ]; then
+        echo "Signing cert SHA-256: $CERT_SHA"
+        CERT_FILE="$SIGN_DIR/cert-sha256.txt"
+        if [ -f "$CERT_FILE" ]; then
+            [ "$(cat "$CERT_FILE")" = "$CERT_SHA" ] \
+                || die "Signing key CHANGED (cert fingerprint mismatch). This APK cannot update the installed app. Restore the old key (see KI-HOICHE.txt) or delete $CERT_FILE if the change is intended."
+        else
+            mkdir -p "$SIGN_DIR"
+            printf '%s\n' "$CERT_SHA" > "$CERT_FILE"
+            echo "Cert fingerprint recorded in $CERT_FILE"
+        fi
+    fi
+fi
 
 # ---------- push ----------
 say "Pushing branch $BRANCH and tag $VERSION to GitHub..."

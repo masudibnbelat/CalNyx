@@ -260,12 +260,38 @@ object AppUpdateManager {
         }
         val archive = try {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageArchiveInfo(file.path, 0)
+            context.packageManager.getPackageArchiveInfo(
+                file.path,
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            )
         } catch (_: Exception) {
             null
         }
-        return archive != null &&
-            archive.packageName == context.packageName
+        if (archive == null || archive.packageName != context.packageName) {
+            return false
+        }
+        // SIGNATURE CHECK (2026-12-27): an APK signed with a
+        // different key can never install over this app
+        // (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Reject it here
+        // so the install modal is never shown for an update
+        // Android will refuse.
+        return try {
+            val installed = context.packageManager.getPackageInfo(
+                context.packageName,
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            )
+            val archiveCerts = archive.signingInfo
+                ?.apkContentsSigners
+                ?.map { it.toByteArray().toList() }
+                ?.toSet()
+            val installedCerts = installed.signingInfo
+                ?.apkContentsSigners
+                ?.map { it.toByteArray().toList() }
+                ?.toSet()
+            archiveCerts != null && archiveCerts == installedCerts
+        } catch (_: Exception) {
+            false
+        }
     }
 
     // AUTO UPDATE (2026-12-23): check in the background and
@@ -371,8 +397,9 @@ object AppUpdateManager {
                 }
                 if (attempt == 1) {
                     _autoState.value = AutoUpdateState.Failed(
-                        "Downloaded file was incomplete. " +
-                            "Check the connection and retry."
+                        "Downloaded update cannot install over " +
+                            "this app (incomplete file or " +
+                            "signature mismatch)."
                     )
                 }
             }

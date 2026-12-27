@@ -1,42 +1,46 @@
-CalNyx v3.6.9 push fail — কী হয়েছে, কী ঠিক করা হয়েছে
-======================================================
+CalNyx signing key GitHub-এ — locally key রাখতে হবে না
+========================================================
 
-ভালো খবর আগে: SDK fix কাজ করেছে। sdk.dir এখন
-/home/professor/Android/Sdk, BUILD SUCCESSFUL, APK তৈরি
-(CalNyx-v3.6.9.apk, 2.1M)। মানে এই round-এর সব code compile হয়েছে।
+GitHub "deploy key" দিয়ে APK sign হয় না। Deploy key হলো SSH
+key, repo-তে push/pull-এর জন্য। APK sign হয় Android signing
+key দিয়ে — দুটো আলাদা জিনিস।
 
-কী হয়েছে
---------
-Push-এর সময় থেমেছে:
-  git@github.com: Permission denied (publickey).
+কিন্তু key locally না রাখার উপায় আছে: GitHub Actions secrets।
+Key encrypted অবস্থায় GitHub-এ থাকবে, release build GitHub-এর
+server-এ হবে, আপনার PC-তে key থাকবে না।
 
-origin remote SSH (git@github.com:...) কিন্তু এই machine-এর কোনো
-SSH key GitHub চেনে না — Arch নতুন install-এর পর key নেই বা
-GitHub-এ যোগ করা নেই। অথচ gh CLI login করা আছে।
+একবার setup
+-----------
+1. এই zip project-এর উপর extract করুন।
+2. চালান: ./setup-signing-github.sh
+   - Permanent key তৈরি হয়ে GitHub secrets-এ উঠে যাবে
+     (আগে local key তৈরি হয়ে থাকলে সেটাই উঠবে)।
+   - তারপর local copy মুছে যাবে।
+   - Password আপনাকে দিতে হবে না, কোথাও দেখাবেও না।
 
-Tag v3.6.9 local-এ তৈরি হয়ে আছে, GitHub-এ যায়নি। আগের script-এ
-একই version আবার চালালে "Tag already exists" বলে থেমে যেত।
-
-কী ঠিক করা হয়েছে (এই zip-এ)
+Release (এরপর থেকে প্রতিবার)
 -----------------------------
-release.sh-এ push preflight যোগ করা হয়েছে, commit/tag/build-এর
-আগেই:
+./release-ci.sh v3.7.1
 
-- origin SSH হলে আগে SSH auth test হবে। Key GitHub না মানলে
-  origin নিজে থেকে HTTPS-এ বদলে যাবে আর gh login দিয়েই push
-  হবে (gh auth setup-git)। SSH key বানানোর দরকার নেই।
-- তারপর git push --dry-run দিয়ে push হবে কিনা আগেই যাচাই হবে।
-  সমস্যা থাকলে build-এর আগেই থামবে, ২.৫ মিনিট পর নয়।
-- Local tag থাকলেও একই version আবার চালানো যাবে (resume):
-  tag GitHub-এ না থাকলে সেটা নতুন commit-এর উপর সরে যাবে।
+এটা commit + tag + push করবে। GitHub Actions নিজে signed APK
+build করে Release publish করবে। Local Android SDK-ও লাগবে না।
+অগ্রগতি দেখতে: gh run watch
 
-এখন কী করতে হবে
-----------------
-1. এই zip-টা project folder-এর উপর extract করুন (overwrite)।
-2. চালান: ./release.sh v3.6.9
-   (release.sh আর এই txt ফাইলের পরিবর্তন commit হবে, tag সরে
-   আসবে, build হয়ে HTTPS দিয়ে push ও GitHub Release হবে।)
+সতর্কতা
+-------
+GitHub secrets একবার বসলে আর পড়া যায় না, শুধু বদলানো যায়।
+GitHub account/secrets হারালে key-ও হারাবে, তখন আবার একবার
+uninstall/install লাগবে। Account-এর 2FA চালু রাখুন।
 
-Zip বিল্ড করে যাচাই করা হয়নি; release.sh-এর bash syntax আর
-remote URL বদলের logic test করা হয়েছে। App-এর code আগের
-v3.6.9 build-এই compile হয়েছে (BUILD SUCCESSFUL)।
+ফোনে একবার
+-----------
+পুরনো key নেই বলে পুরনো install-এর উপর update হবে না।
+v3.7.1 release হওয়ার পর একবার:
+1. Black Hole-এর দরকারি ফাইল Download করে বের করুন।
+2. App Lock চালু থাকলে app-এর ভেতর থেকে off করুন।
+3. পুরনো CalNyx uninstall করে GitHub থেকে CalNyx-v3.7.1.apk
+   install করুন।
+এরপর থেকে auto download + install modal-এ update চলবে।
+
+Zip বিল্ড করে যাচাই করা হয়নি; script-গুলোর bash syntax ও
+workflow YAML check করা হয়েছে।
