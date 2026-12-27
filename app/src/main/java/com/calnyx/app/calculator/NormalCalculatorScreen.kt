@@ -511,7 +511,7 @@ fun NormalCalculatorScreen(
                 val topSpacerHeight = when {
                         isMiniWindow -> windowH * 0.02f // mini-te 2% height
                         isSmallWindow -> windowH * 0.04f // small-e 4%
-                        else -> windowH * 0.045f // normal 4.5% (V15: 3-row display-er jonno expression ektu upore)
+                        else -> windowH * 0.015f // normal 1.5% - expression Box-ke height dite hobe, nahole digit kate
                 }
                 Box(
                 modifier =
@@ -610,9 +610,9 @@ fun NormalCalculatorScreen(
                                 val previewH = when {
                                         screenH < 380.dp -> screenH * 0.001f
                                         isMiniWindow -> screenH * 0.04f
-                                        else -> screenH * 0.065f
+                                        else -> screenH * 0.055f
                                 }
-                                val bottomSpacerH = if (isMiniWindow) screenH * 0.01f else screenH * 0.028f
+                                val bottomSpacerH = if (isMiniWindow) screenH * 0.01f else screenH * 0.012f
                                 val dotPadBottomH = screenH * 0f
                                 val histPadV = screenH * 0.012f // 10dp ~ 1.2% height
                                 // Corner radius %: width-er 7% (28dp)
@@ -628,7 +628,7 @@ fun NormalCalculatorScreen(
                                 val fractionH = when {
                                         screenH < 380.dp -> screenH * 0.001f
                                         isMiniWindow -> screenH * 0.045f
-                                        else -> screenH * 0.07f
+                                        else -> screenH * 0.06f
                                 }
                                 val exprFloor = if (isLandscape) minDim.value * 0.111f else minDim.value * 0.144f
                                 val finalFloor = if (isLandscape) minDim.value * 0.111f else minDim.value * 0.144f
@@ -721,7 +721,7 @@ Column(
                                                                                                         formattedFinal,
                                                                                                 fontSize =
                                                                                                         adaptiveFinalFontSize,
-                                                                                                lineHeight = (adaptiveFinalFontSize.value * 1.35f).sp, // DISPLAY CUT FIX 2: 1.2-teo niche katto
+                                                                                                lineHeight = (adaptiveFinalFontSize.value * 1.15f).sp, // DISPLAY CUT FIX 2: 1.2-teo niche katto
                                                                                                 fontWeight =
                                                                                                         FontWeight
                                                                                                                 .Normal,
@@ -1522,7 +1522,7 @@ drawRoundRect(
                                                                                                 result
                                                                                         ),
                                                                                 fontSize = previewFontSize,
-                                                                                lineHeight = (previewFontSize.value * 1.35f).sp, // DISPLAY CUT FIX 2: preview-teo
+                                                                                lineHeight = (previewFontSize.value * 1.15f).sp, // DISPLAY CUT FIX 2: preview-teo
                                                                                 color =
                                                                                         // ERROR RED (2026-11-07): when
                                                                                         // "=" fails, result is "Error"

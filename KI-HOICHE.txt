@@ -178,3 +178,10 @@ v3.7.23 — ball panel কালো bar আবার fix:
 Window এখন পুরো screen জুড়ে layout হবে (status/nav bar-এর
 জায়গাসহ), transparent — উপরে/নিচে কালো আসবে না।
 Release: ./release-ci.sh v3.7.23 (unverified)
+
+v3.7.24 — calculator লেখা কাটার আসল কারণ:
+Display-র spacer/preview/fraction মিলে expression-এর জায়গা
+খেয়ে ফেলত, Box-এর height Text-এর চেয়ে কম ছিল। Spacer ও
+preview/fraction-এর height কমিয়ে expression-কে জায়গা দেওয়া
+হয়েছে, font ছোট করা হয়নি।
+Release: ./release-ci.sh v3.7.24 (unverified)
