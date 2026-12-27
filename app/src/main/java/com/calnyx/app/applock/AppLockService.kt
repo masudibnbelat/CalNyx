@@ -603,7 +603,14 @@ class AppLockService : AccessibilityService() {
     // FIX3: bump this on every service-code delivery. The first
     // connect of a new version shows one "App lock vN active"
     // toast, so the user can see the new code is really running.
-    private val SERVICE_CODE_VERSION = 12
+    private val SERVICE_CODE_VERSION = 17
+
+    // Optimize (2026-12-27): debug logging off in release -
+    // the poll scan logged every 1.2s tick.
+    private val DEBUG_LOG = false
+    private fun logd(msg: String) {
+        if (DEBUG_LOG) Log.d("CalNyxAppLock", msg)
+    }
 
     // How long ago the current pending block was set, in ms.
     // Long.MAX_VALUE when there is no timestamp (pending set by an
@@ -890,7 +897,8 @@ class AppLockService : AccessibilityService() {
             lastFreeformCloseAt = now
             val wins = windows ?: return
             val words = listOf(
-                "close", "minimi", "expand", "full screen", "fullscreen"
+                "close", "minimi", "expand", "full screen", "fullscreen",
+                "dismiss", "exit", "বন্ধ", "ছোট", "বড়"
             )
             for (win in wins) {
                 val root = try {
@@ -1012,13 +1020,19 @@ class AppLockService : AccessibilityService() {
     // wants the CALCULATOR visible in Recents, as before. Only
     // the LOCKED apps are hidden from Recents (swipe-dismiss
     // below), never the calculator.
-    private fun launchDecoy() {
+    private fun launchDecoy(clearTask: Boolean = false) {
         val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return
         intent.addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                Intent.FLAG_ACTIVITY_NO_ANIMATION
+                Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                // Split exit: a plain launch lands back in the
+                // bottom half next to the covered locked app
+                // (2026-12-27 screenshot: black top, calculator
+                // strip below). Clearing the task forces a
+                // fresh fullscreen task.
+                if (clearTask) Intent.FLAG_ACTIVITY_CLEAR_TASK else 0
         )
         try {
             startActivity(intent)
@@ -1055,12 +1069,12 @@ class AppLockService : AccessibilityService() {
                 // at most once per 10s.
                 if (!force && (decoyShowing || miniCoverView != null)) {
                     lastBlockAt = now
-                    Log.d("CalNyxAppLock", "RE-BLOCK skipped pkg=$pkg (decoy/cover up)")
+                    logd("RE-BLOCK skipped pkg=$pkg (decoy/cover up)")
                     return
                 }
                 if (!force && now - lastBlockAt < 10000L) return
                 lastBlockAt = now
-                Log.d("CalNyxAppLock", "RE-BLOCK pkg=$pkg (decoy never arrived)")
+                logd("RE-BLOCK pkg=$pkg (decoy never arrived)")
                 showBlockOverlay()
                 try {
                     performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
@@ -1078,7 +1092,7 @@ class AppLockService : AccessibilityService() {
         }
         lastBlockPkg = pkg
         lastBlockAt = now
-        Log.d("CalNyxAppLock", "BLOCK pkg=$pkg multiWindow=" + isInMultiWindow())
+        logd("BLOCK pkg=$pkg multiWindow=" + isInMultiWindow())
         AppLockManager.setPending(this, pkg)
         try {
             AppLockManager.setDecoyLaunch(this, true)
@@ -1091,7 +1105,7 @@ class AppLockService : AccessibilityService() {
         // one Home to leave split-screen or the calculator
         // lands in the other half; still no black overlay.
         if (directDecoy) {
-            launchDecoy()
+            launchDecoy(clearTask = true)
             return
         }
         if (exitSplit) {
@@ -1101,7 +1115,9 @@ class AppLockService : AccessibilityService() {
             }
             blockHandler.postDelayed({
                 try {
-                    if (AppLockManager.getPending(this) == pkg) launchDecoy()
+                    if (AppLockManager.getPending(this) == pkg) {
+                        launchDecoy(clearTask = true)
+                    }
                 } catch (_: Exception) {
                 }
             }, 350L)
@@ -1226,7 +1242,7 @@ class AppLockService : AccessibilityService() {
                     true
                 }
                 blockHandler.postDelayed(
-                    this, if (hasLocked) 1200L else 2500L
+                    this, if (hasLocked) 1200L else 4000L
                 )
             }
         }
@@ -1377,7 +1393,7 @@ class AppLockService : AccessibilityService() {
             // in case a floating window appears as Recents closes.
             hideMiniCover()
             showRecentsCovers(findLockedRecentsCardBounds())
-            Log.d("CalNyxAppLock", "SCAN skip: recents open pkgs=$pkgs")
+            logd("SCAN skip: recents open pkgs=$pkgs")
             try {
                 onRecentsDetected("com.android.systemui")
             } catch (_: Exception) {
@@ -1419,10 +1435,10 @@ class AppLockService : AccessibilityService() {
                     appWindowPkgs.any { it != p }
                 if (!miniOverOther) {
                     if (miniCoverPkg == p) hideMiniCover()
-                    Log.d("CalNyxAppLock", "SCAN skip locked pkg=$p (live session)")
+                    logd("SCAN skip locked pkg=$p (live session)")
                     continue
                 }
-                Log.d("CalNyxAppLock", "SCAN mini window over other app, ending session pkg=$p")
+                logd("SCAN mini window over other app, ending session pkg=$p")
                 try {
                     AppLockManager.endUnlockedSession(this)
                 } catch (_: Exception) {
@@ -1442,13 +1458,21 @@ class AppLockService : AccessibilityService() {
                     sawSplitDivider ||
                     appWindowPkgs.any { it != p })
             if (miniRect != null && coverable) {
-                Log.d("CalNyxAppLock", "SCAN mini pkg=$p rect=$miniRect split=$sawSplitDivider")
+                logd("SCAN mini pkg=$p rect=$miniRect split=$sawSplitDivider")
                 // The mini window floats ABOVE the calculator on
                 // ColorOS (video), so calculator alone does not
                 // hide it: plain cover over its bounds, try its
                 // frame close button, and open the calculator
                 // directly - once, no black screen, no loop.
-                showMiniCover(p, miniRect)
+                // No black cover at all (user, 2026-12-27):
+                // the mini window must go UNDER the calculator.
+                // Android has no z-index for activities - a
+                // freeform window always floats above a
+                // fullscreen task - so the only way under is
+                // dismissing the mini window and bringing the
+                // calculator fullscreen in front, retried
+                // below until the mini window is gone.
+                hideMiniCover()
                 attemptCloseFreeform(miniRect)
                 if (pending != p) {
                     blockLockedApp(
@@ -1456,11 +1480,33 @@ class AppLockService : AccessibilityService() {
                         directDecoy = !sawSplitDivider,
                         exitSplit = sawSplitDivider
                     )
-                } else if (!decoyShowing &&
+                } else if (sawSplitDivider &&
                     System.currentTimeMillis() - lastBlockAt > 3000L
                 ) {
+                    // Split survived Home + decoy (calculator in
+                    // the bottom half, black cover on top).
+                    // Retry the exit until the divider is gone.
                     lastBlockAt = System.currentTimeMillis()
-                    launchDecoy()
+                    logd("SCAN split retry exit pkg=$p")
+                    try {
+                        performGlobalAction(
+                            AccessibilityService.GLOBAL_ACTION_HOME
+                        )
+                    } catch (_: Exception) {
+                    }
+                    blockHandler.postDelayed({
+                        try {
+                            if (AppLockManager.getPending(this) == p) {
+                                launchDecoy(clearTask = true)
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }, 350L)
+                } else if (System.currentTimeMillis() - lastBlockAt > 3000L) {
+                    lastBlockAt = System.currentTimeMillis()
+                    logd("SCAN mini retry dismiss+decoy pkg=$p")
+                    attemptCloseFreeform(miniRect)
+                    launchDecoy(clearTask = true)
                 }
                 return
             }
@@ -1469,11 +1515,11 @@ class AppLockService : AccessibilityService() {
             // poll tick would loop. Only an ACTIVE fullscreen
             // locked window (the video bypass) forces a block.
             if (windowState[p]?.second != true && decoyShowing) {
-                Log.d("CalNyxAppLock", "SCAN skip locked pkg=$p (behind decoy)")
+                logd("SCAN skip locked pkg=$p (behind decoy)")
                 return
             }
             hideMiniCover()
-            Log.d("CalNyxAppLock", "SCAN found locked pkg=$p pkgs=$pkgs")
+            logd("SCAN found locked pkg=$p pkgs=$pkgs")
             blockLockedApp(p, force = true)
             return
         }
@@ -1484,8 +1530,10 @@ class AppLockService : AccessibilityService() {
     // Exact-text search (no prefix matching - a node reading
     // just "Close" must NOT count as the Recents "Close all"
     // button).
+    private var exactTextBudget = 0
     private fun hasExactText(node: AccessibilityNodeInfo?, text: String, depth: Int = 0): Boolean {
-        if (node == null || depth > 20) return false
+        if (depth == 0) exactTextBudget = 250
+        if (node == null || depth > 20 || exactTextBudget-- <= 0) return false
         if (node.text?.toString().equals(text, ignoreCase = true)) return true
         if (node.contentDescription?.toString().equals(text, ignoreCase = true)) return true
         for (i in 0 until node.childCount) {
@@ -1519,7 +1567,7 @@ class AppLockService : AccessibilityService() {
             null
         }
         if (session != null) {
-            Log.d("CalNyxAppLock", "recents, ending session $session")
+            logd("recents, ending session $session")
             try {
                 AppLockManager.endUnlockedSession(this)
             } catch (_: Exception) {
@@ -1782,11 +1830,11 @@ class AppLockService : AccessibilityService() {
         try {
             if (!AppLockManager.isEnabled(this)) return
             if (!isRecentsActive()) {
-                Log.d("CalNyxAppLock", "DISMISS abort: recents not active")
+                logd("DISMISS abort: recents not active")
                 return
             }
             val locked = AppLockManager.getLockedPackages(this)
-            Log.d("CalNyxAppLock", "DISMISS run locked=${locked.size}")
+            logd("DISMISS run locked=${locked.size}")
             if (locked.isEmpty()) return
             // Search EVERY live window, not just rootInActiveWindow:
             // in Recents the active window can be the focused task's
@@ -1832,7 +1880,7 @@ class AppLockService : AccessibilityService() {
                     }
                 }
             }
-            Log.d("CalNyxAppLock", "recents dismiss queued $dismissed locked cards")
+            logd("recents dismiss queued $dismissed locked cards")
         } catch (_: Exception) {
         }
     }
@@ -2086,7 +2134,7 @@ class AppLockService : AccessibilityService() {
     // show the decoy calculator. To uninstall, turn the app's
     // lock toggle OFF in App Lock first.
     private fun blockUninstall(pkg: String) {
-        Log.d("CalNyxAppLock", "BLOCK uninstall pkg=$pkg")
+        logd("BLOCK uninstall pkg=$pkg")
         try {
             performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         } catch (_: Exception) {
@@ -2116,7 +2164,7 @@ class AppLockService : AccessibilityService() {
             try {
                 val session = AppLockManager.getUnlockedSession(this@AppLockService)
                 if (session != null) {
-                    Log.d("CalNyxAppLock", "screen off, ending session $session")
+                    logd("screen off, ending session $session")
                     AppLockManager.endUnlockedSession(this@AppLockService)
                 }
                 // STALE-PENDING FIX: screen off also abandons a decoy
@@ -2236,7 +2284,7 @@ class AppLockService : AccessibilityService() {
             } else {
                 val setAt = AppLockManager.getPendingSetAt(this)
                 if (setAt > 0L && System.currentTimeMillis() - setAt > STALE_SESSION_MS) {
-                    Log.d("CalNyxAppLock", "stale pending on connect, clearing $pendingNow")
+                    logd("stale pending on connect, clearing $pendingNow")
                     AppLockManager.clearPending(this)
                     AppLockManager.clearDecoyLaunch(this)
                     AppLockManager.clearDecoyActive(this)
@@ -2286,7 +2334,7 @@ class AppLockService : AccessibilityService() {
             val prefs = getSharedPreferences("calnyx_applock_service", MODE_PRIVATE)
             if (prefs.getInt("service_code_version", 0) != SERVICE_CODE_VERSION) {
                 prefs.edit().putInt("service_code_version", SERVICE_CODE_VERSION).apply()
-                Toast.makeText(this, "App lock v12 active", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "App lock v17 active", Toast.LENGTH_SHORT).show()
             }
         } catch (_: Exception) {
         }
@@ -2475,14 +2523,14 @@ class AppLockService : AccessibilityService() {
         // a genuine manual open of a stale block.
         if (pkg == packageName) {
             if (pending != null && (lastForegroundPkg == packageName || pendingAgeMs() < STALE_SESSION_MS)) {
-                Log.d("CalNyxAppLock", "decoy CalNyx, hiding overlay pending=$pending")
+                logd("decoy CalNyx, hiding overlay pending=$pending")
                 decoyShowing = true
                 hideBlockOverlay()
                 setLastForeground(pkg)
                 return
             }
             if (pending != null) {
-                Log.d("CalNyxAppLock", "manual CalNyx open, clearing stale pending=$pending")
+                logd("manual CalNyx open, clearing stale pending=$pending")
                 try {
                     AppLockManager.clearPending(this)
                     AppLockManager.clearDecoyLaunch(this)
@@ -2493,7 +2541,7 @@ class AppLockService : AccessibilityService() {
             decoyShowing = false
             hideBlockOverlay()
             if (session != null) {
-                Log.d("CalNyxAppLock", "manual CalNyx open, ending session $session")
+                logd("manual CalNyx open, ending session $session")
                 try {
                     AppLockManager.endUnlockedSession(this)
                 } catch (_: Exception) {
@@ -2515,7 +2563,7 @@ class AppLockService : AccessibilityService() {
         // This alone shows what Recents actually fires on this
         // phone (the Recents branch above needs "Recents" in
         // the class name, and the 23:02 log had none).
-        Log.d("CalNyxAppLock", "EVENT pkg=$pkg cls=$clsName")
+        logd("EVENT pkg=$pkg cls=$clsName")
         if (clsName.contains("Recents", ignoreCase = true)) {
             onRecentsDetected(pkg)
             return
@@ -2532,7 +2580,7 @@ class AppLockService : AccessibilityService() {
         // share sheet, picker, GMS dialog. Never change lastForeground,
         // never end a session, never block. This was hole #1.
         if (isTransient(pkg, event)) {
-            Log.d("CalNyxAppLock", "transient ignored pkg=$pkg cls=${event.className} last=$lastForegroundPkg session=$session")
+            logd("transient ignored pkg=$pkg cls=${event.className} last=$lastForegroundPkg session=$session")
             return
         }
 
@@ -2542,7 +2590,7 @@ class AppLockService : AccessibilityService() {
         // false for the home launcher, so without this check the
         // service ignored every Home exit and the session never ended.
         if (!hasLauncher(pkg) && !isHomePackage(pkg)) {
-            Log.d("CalNyxAppLock", "overlay ignored pkg=$pkg last=$lastForegroundPkg")
+            logd("overlay ignored pkg=$pkg last=$lastForegroundPkg")
             return
         }
 
@@ -2575,7 +2623,7 @@ class AppLockService : AccessibilityService() {
                 }
                 // Fall through: the normal lock check below runs.
             } else if (isInMultiWindow()) {
-                Log.d("CalNyxAppLock", "session app in multi-window, scanning pkg=$pkg")
+                logd("session app in multi-window, scanning pkg=$pkg")
                 scanWindowsForLockedApps()
                 return
             } else {
@@ -2589,7 +2637,7 @@ class AppLockService : AccessibilityService() {
                     } catch (_: Exception) {
                     }
                 }
-                Log.d("CalNyxAppLock", "session allow pkg=$pkg")
+                logd("session allow pkg=$pkg")
                 decoyShowing = false
                 setLastForeground(pkg)
                 return
@@ -2598,7 +2646,7 @@ class AppLockService : AccessibilityService() {
 
         // Continuation of an UNLOCKED app: harmless, allow.
         if (pkg == lastForegroundPkg && !AppLockManager.isLocked(this, pkg)) {
-            Log.d("CalNyxAppLock", "continuation allow unlocked pkg=$pkg")
+            logd("continuation allow unlocked pkg=$pkg")
             return
         }
 
@@ -2608,7 +2656,7 @@ class AppLockService : AccessibilityService() {
         setLastForeground(pkg)
 
         if (previous != null && previous == session && previous != pkg) {
-            Log.d("CalNyxAppLock", "switch away, ending session pkg=$previous to=$pkg")
+            logd("switch away, ending session pkg=$previous to=$pkg")
             try {
                 AppLockManager.endUnlockedSession(this)
             } catch (_: Exception) {
@@ -2626,7 +2674,7 @@ class AppLockService : AccessibilityService() {
         // noise (e.g. the launcher window during block -> decoy)
         // and clearing here is what broke unlock in the first fix.
         if (decoyShowing && previous == packageName && pending != null && pkg != pending) {
-            Log.d("CalNyxAppLock", "decoy abandoned, clearing pending=$pending to=$pkg")
+            logd("decoy abandoned, clearing pending=$pending to=$pkg")
             decoyShowing = false
             try {
                 AppLockManager.clearPending(this)
@@ -2638,14 +2686,14 @@ class AppLockService : AccessibilityService() {
         }
 
         if (!AppLockManager.isLocked(this, pkg)) {
-            Log.d("CalNyxAppLock", "switch to unlocked app pkg=$pkg")
+            logd("switch to unlocked app pkg=$pkg")
             return
         }
 
         // Locked, no session: block. There is no grace return any
         // more - every exit locks, so a locked app with no live
         // session always shows the decoy calculator.
-        Log.d("CalNyxAppLock", "BLOCK pkg=$pkg previous=$previous session=$session")
+        logd("BLOCK pkg=$pkg previous=$previous session=$session")
         decoyShowing = false
         blockLockedApp(pkg, force = true)
     }

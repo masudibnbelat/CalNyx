@@ -35,3 +35,50 @@ Zip বিল্ড করে যাচাই করা হয়নি (unverif
 - √-এর আগের degree edit: tap zone বড় করা হয়েছে (degree, √,
   '(' আর দুই পাশে বাড়তি জায়গা) — 3-তে tap করলেই degree
   picker খুলবে।
+
+v3.7.4 — split screen fix (screenshot):
+Split-এ উপরে কালো cover, নিচে calculator-এর ছোট অংশ থেকে
+যাচ্ছিল — Home দিয়ে split ছাড়ছিল না, calculator নিচের
+অর্ধেকেই ফিরে আসছিল। এখন split ছাড়ার সময় calculator
+fresh fullscreen task হিসেবে খুলবে, আর split থেকে গেলে
+3 সেকেন্ড পরপর আবার exit চেষ্টা হবে। Service v13 —
+accessibility off/on করে "App lock v13 active" toast দেখুন।
+Release: ./release-ci.sh v3.7.4 (unverified)
+
+v3.7.5 — কালো cover ফোন অচল করছিল:
+Split-এর বড় অংশে আর কালো cover বসবে না (শুধু ছোট freeform
+mini window-তে, তাও window-র জায়গাটুকু)। Mini/split হলে
+calculator fresh fullscreen task হিসেবে পুরো screen-এ আসবে,
+mini বন্ধের চেষ্টা 3 সেকেন্ড পরপর চলবে যতক্ষণ mini থাকে।
+Service v14, release: ./release-ci.sh v3.7.5 (unverified)
+
+v3.7.6 — কালো cover পুরোপুরি বাদ:
+Mini-র জায়গাটুকুও আর ঢাকা থাকবে না। Android-এ activity-র
+z-index নেই, freeform window সবসময় fullscreen-এর উপরে ভাসে,
+তাই mini-কে calculator-এর নিচে পাঠানোর উপায় হলো mini
+window dismiss/close করে calculator fullscreen সামনে আনা —
+mini থেকে গেলে 3 সেকেন্ড পরপর আবার চেষ্টা হবে।
+Service v15, release: ./release-ci.sh v3.7.6 (unverified)
+
+v3.7.7 — optimize:
+- Poll scan-এর debug log বন্ধ (প্রতি 1.2 সেকেন্ডে log হচ্ছিল)
+- কোনো app lock না থাকলে poll 2.5s থেকে 4s (battery)
+- Recents "Close all" খোঁজায় node budget, পুরো tree ঘাঁটবে না
+- Review-তে একটা সমস্যা ধরা পড়েছে ও ঠিক করা হয়েছে:
+  BuildConfig এই project-এ enabled নয়, ওটা ব্যবহার করলে
+  build fail হতো — const flag ব্যবহার করা হয়েছে।
+Service v16, release: ./release-ci.sh v3.7.7 (unverified)
+
+v3.7.8 — সবগুলো:
+- Mini dismiss: frame close button-এর label তালিকায় dismiss/
+  exit/বাংলা শব্দ যোগ
+- Black Hole settings-এ default secret চালু থাকলে সতর্কবার্তা
+- Baseline Profile workflow আগেই আছে: GitHub Actions tab ->
+  Generate Baseline Profile -> Run workflow (একবার চালালেই
+  আসল profile commit হয়ে পরের release-এ যাবে)
+- লেখা কাটা, root degree, Recents blur, auto update — ফোনে
+  যাচাই বাকি, code-এ fix আগেই দেওয়া
+- Calculator unit test: evaluate() ViewModel-এর ভেতরে private,
+  আলাদা engine বের না করে test লেখা যাবে না — বড় refactor,
+  আলাদা round-এ করা উচিত
+Service v17, release: ./release-ci.sh v3.7.8 (unverified)

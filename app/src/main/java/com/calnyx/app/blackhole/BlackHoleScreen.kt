@@ -1417,6 +1417,13 @@ fun BlackHoleScreen(
                                         )
                                     }
                                 }
+                                if (BlackHolePrefs.getSecret(context) == null) {
+                                    Text(
+                                        "Default secret is still active. Set your own long secret - anyone who reads the source code knows the default.",
+                                        fontSize = smallFont,
+                                        color = Color(0xFFFF9800)
+                                    )
+                                }
                                 Text(
                                     "SECRET CODE",
                                     fontSize = labelFont,
