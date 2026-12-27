@@ -292,6 +292,17 @@ class BallPanelActivity : ComponentActivity() {
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(
                 window, false
             )
+            window.addFlags(
+                android.view.WindowManager.LayoutParams
+                    .FLAG_LAYOUT_IN_SCREEN or
+                    android.view.WindowManager.LayoutParams
+                        .FLAG_LAYOUT_NO_LIMITS
+            )
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                window.attributes.layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams
+                        .LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         } catch (_: Exception) {
         }
         onBackPressedDispatcher.addCallback(

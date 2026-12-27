@@ -168,3 +168,13 @@ Width প্রায় full (margin ~8dp), hero card-এ theme gradient,
 corner আরও গোল, icon preview বড়, animation দ্রুত ও মসৃণ,
 permissions তালিকা remember-এ।
 Release: ./release-ci.sh v3.7.21 (unverified)
+
+v3.7.22 — calculator লেখা কাটা আসল fix:
+আগের Trim.None + বড় lineHeight-ই উপরে কাটার কারণ ছিল।
+ওটা সরিয়ে স্বাভাবিক lineHeight 1.25 ও vertical padding।
+Release: ./release-ci.sh v3.7.22 (unverified)
+
+v3.7.23 — ball panel কালো bar আবার fix:
+Window এখন পুরো screen জুড়ে layout হবে (status/nav bar-এর
+জায়গাসহ), transparent — উপরে/নিচে কালো আসবে না।
+Release: ./release-ci.sh v3.7.23 (unverified)

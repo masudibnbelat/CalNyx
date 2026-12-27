@@ -722,7 +722,6 @@ Column(
                                                                                                 fontSize =
                                                                                                         adaptiveFinalFontSize,
                                                                                                 lineHeight = (adaptiveFinalFontSize.value * 1.35f).sp, // DISPLAY CUT FIX 2: 1.2-teo niche katto
- style = TextStyle(lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)),
                                                                                                 fontWeight =
                                                                                                         FontWeight
                                                                                                                 .Normal,
@@ -1089,8 +1088,7 @@ Column(
                                                                                                                         .text,
                                                                                                         fontSize =
                                                                                                                 adaptiveExpressionFontSize,
-                                                                                                                lineHeight = (adaptiveExpressionFontSize.value * 1.5f).sp, // DISPLAY CUT FIX 2: 1.2-teo digit-er niche katto (screenshot)
- style = TextStyle(lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)),
+                                                                                                                lineHeight = (adaptiveExpressionFontSize.value * 1.25f).sp, // DISPLAY CUT FIX 2: 1.2-teo digit-er niche katto (screenshot)
                                                                                                         fontWeight =
                                                                                                                 FontWeight
                                                                                                                         .Normal,
@@ -1117,8 +1115,7 @@ Column(
                                                                                                                                 min =
                                                                                                                                         (screenW - padDispH * 3f)
                                                                                                                         )
-                                                                                                                        .heightIn(min = caretHeightDp * 1.4f)
-.padding(bottom = (minDim * 0.03f))
+                                                                                                                        .padding(vertical = (minDim * 0.02f))
                                                                                                                         .pointerInput(
                                                                                                                                 Unit
                                                                                                                         ) {
@@ -1526,7 +1523,6 @@ drawRoundRect(
                                                                                         ),
                                                                                 fontSize = previewFontSize,
                                                                                 lineHeight = (previewFontSize.value * 1.35f).sp, // DISPLAY CUT FIX 2: preview-teo
- style = TextStyle(lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)),
                                                                                 color =
                                                                                         // ERROR RED (2026-11-07): when
                                                                                         // "=" fails, result is "Error"
