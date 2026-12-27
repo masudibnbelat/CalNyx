@@ -177,6 +177,12 @@ object AppLockManager {
         } else {
             edit.apply()
         }
+        // Locking an app turns the master switch on by itself.
+        // Before this, locking an app while the master was off
+        // saved the app as locked but the service checked
+        // isEnabled first and did nothing - the app opened
+        // freely, mini/split windows included, with no warning.
+        if (locked && !isEnabled(context)) setEnabled(context, true)
         // A newly locked app's sitting notifications are swept
         // at once, not left visible until the next reconnect.
         if (locked) LockedAppNotificationService.requestSweep()

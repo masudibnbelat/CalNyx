@@ -96,6 +96,28 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         rootPrefs.edit().putInt("root_degree", clamped).apply()
     }
 
+    // Edit the degree of ONE nthroot( already in the expression
+    // (tap the small degree, e.g. the 3 in 3-root, on the Normal
+    // screen). Only that occurrence changes; the root key's degree
+    // follows it so the key and the expression agree.
+    fun replaceRootDegreeAt(start: Int, degree: Int) {
+        val current = _expression.value
+        if (start < 0 || !current.startsWith("nthroot(", start)) return
+        val comma = current.indexOf(',', start)
+        if (comma < 0) return
+        val clamped = degree.coerceIn(2, 99)
+        val oldDegreeLength = comma - (start + 8)
+        _finalResult.value = null
+        _expression.value =
+                current.substring(0, start + 8) + clamped + current.substring(comma)
+        val cursor = _cursorPosition.value
+        _cursorPosition.value =
+                if (cursor > comma) cursor + (clamped.toString().length - oldDegreeLength)
+                else cursor.coerceIn(0, _expression.value.length)
+        setRootDegree(clamped)
+        updatePreview()
+    }
+
     private val nthRootFunction =
             object : Exp4jFunction("nthroot", 2) {
                 override fun apply(vararg args: Double): Double {

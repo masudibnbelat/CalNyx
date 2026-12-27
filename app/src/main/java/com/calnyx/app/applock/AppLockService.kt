@@ -411,7 +411,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import android.view.Gravity
 import android.view.View
+import android.widget.TextView
 import android.widget.Toast
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -601,7 +603,7 @@ class AppLockService : AccessibilityService() {
     // FIX3: bump this on every service-code delivery. The first
     // connect of a new version shows one "App lock vN active"
     // toast, so the user can see the new code is really running.
-    private val SERVICE_CODE_VERSION = 10
+    private val SERVICE_CODE_VERSION = 11
 
     // How long ago the current pending block was set, in ms.
     // Long.MAX_VALUE when there is no timestamp (pending set by an
@@ -678,6 +680,274 @@ class AppLockService : AccessibilityService() {
             try {
                 wm?.removeView(view)
             } catch (_: Exception) {
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    // MINI COVER (2026-12-27): a locked app in a floating / mini
+    // window on ColorOS survives HOME and ignores ACTION_DISMISS.
+    // The old answer - re-block every poll tick with Home + full
+    // black overlay + decoy relaunch - looped forever: black
+    // flashes, Home, calculator back, mini still on top, phone
+    // unusable until the app was unlocked in settings. Instead,
+    // cover ONLY the mini window's own bounds with a touch-eating
+    // overlay. The rest of the phone (and the decoy under it, for
+    // typing the secret) stays usable, the locked content is
+    // neither readable nor tappable, and nothing relaunches.
+    private var miniCoverView: View? = null
+    private var miniCoverRect: Rect? = null
+    private var miniCoverPkg: String? = null
+
+    private fun showMiniCover(pkg: String, rect: Rect) {
+        try {
+            if (rect.width() <= 0 || rect.height() <= 0) return
+            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+            val existing = miniCoverView
+            if (existing != null) {
+                if (miniCoverPkg == pkg && miniCoverRect == rect) return
+                val params = existing.layoutParams as? WindowManager.LayoutParams ?: return
+                params.width = rect.width()
+                params.height = rect.height()
+                params.x = rect.left
+                params.y = rect.top
+                try {
+                    wm.updateViewLayout(existing, params)
+                } catch (_: Exception) {
+                }
+                miniCoverPkg = pkg
+                miniCoverRect = Rect(rect)
+                return
+            }
+            // Plain cover, no icon, no text: the calculator
+            // around it is the only thing that should read.
+            val view = View(this)
+            view.setBackgroundColor(Color.BLACK)
+            val params = WindowManager.LayoutParams(
+                rect.width(),
+                rect.height(),
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.OPAQUE
+            )
+            params.gravity = Gravity.TOP or Gravity.START
+            params.x = rect.left
+            params.y = rect.top
+            wm.addView(view, params)
+            miniCoverView = view
+            miniCoverPkg = pkg
+            miniCoverRect = Rect(rect)
+        } catch (_: Exception) {
+            miniCoverView = null
+            miniCoverPkg = null
+            miniCoverRect = null
+        }
+    }
+
+    private fun hideMiniCover() {
+        try {
+            val view = miniCoverView ?: return
+            miniCoverView = null
+            miniCoverPkg = null
+            miniCoverRect = null
+            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            try {
+                wm?.removeView(view)
+            } catch (_: Exception) {
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    // RECENTS BLUR (2026-12-27): a locked app's Recents card
+    // showed its real content (video). Android gives no API to
+    // blur another app's card, so cover the card's own bounds
+    // with a dark blur-behind overlay + lock, touch-eating, for
+    // exactly as long as Recents is open. Bounds come from the
+    // same label/card search the dismiss swipe uses.
+    private val recentsCoverViews = mutableMapOf<String, View>()
+
+    private fun showRecentsCovers(bounds: Map<String, Rect>) {
+        try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+            val stale = recentsCoverViews.keys.filter { it !in bounds }
+            for (pkg in stale) {
+                val view = recentsCoverViews.remove(pkg) ?: continue
+                try {
+                    wm.removeView(view)
+                } catch (_: Exception) {
+                }
+            }
+            for ((pkg, rect) in bounds) {
+                if (rect.width() <= 0 || rect.height() <= 0) continue
+                val existing = recentsCoverViews[pkg]
+                if (existing != null) {
+                    val params = existing.layoutParams as? WindowManager.LayoutParams
+                    if (params != null && (params.width != rect.width() ||
+                            params.height != rect.height() ||
+                            params.x != rect.left || params.y != rect.top)
+                    ) {
+                        params.width = rect.width()
+                        params.height = rect.height()
+                        params.x = rect.left
+                        params.y = rect.top
+                        try {
+                            wm.updateViewLayout(existing, params)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    continue
+                }
+                val view = TextView(this)
+                view.text = "\uD83D\uDD12"
+                view.setTextColor(Color.WHITE)
+                view.textSize = 34f
+                view.gravity = Gravity.CENTER
+                view.setBackgroundColor(Color.argb(185, 0, 0, 0))
+                var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                if (Build.VERSION.SDK_INT >= 31) {
+                    flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                }
+                val params = WindowManager.LayoutParams(
+                    rect.width(),
+                    rect.height(),
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    flags,
+                    PixelFormat.TRANSLUCENT
+                )
+                if (Build.VERSION.SDK_INT >= 31) params.blurBehindRadius = 90
+                params.gravity = Gravity.TOP or Gravity.START
+                params.x = rect.left
+                params.y = rect.top
+                wm.addView(view, params)
+                recentsCoverViews[pkg] = view
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun hideRecentsCovers() {
+        try {
+            if (recentsCoverViews.isEmpty()) return
+            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            for (view in recentsCoverViews.values) {
+                try {
+                    wm?.removeView(view)
+                } catch (_: Exception) {
+                }
+            }
+            recentsCoverViews.clear()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun findLockedRecentsCardBounds(): Map<String, Rect> {
+        val result = mutableMapOf<String, Rect>()
+        try {
+            val locked = AppLockManager.getLockedPackages(this)
+            if (locked.isEmpty()) return result
+            val wins = windows ?: return result
+            for (win in wins) {
+                val root = try {
+                    win.root
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                try {
+                    for (pkg in locked) {
+                        if (pkg in result) continue
+                        val label = appLabel(pkg) ?: continue
+                        val labelNode = findLabelNode(root, label) ?: continue
+                        val bounds = cardBoundsFor(labelNode, root) ?: continue
+                        result[pkg] = Rect(bounds)
+                    }
+                } finally {
+                    try {
+                        root.recycle()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return result
+    }
+
+    // Best effort: tap the freeform frame's own close / expand
+    // button if ColorOS exposes it to accessibility, so the
+    // mini window really goes away and only the calculator is
+    // left. Only nodes in the frame strip above the mini
+    // window count, never buttons inside the locked app.
+    // Throttled; the plain mini cover is the fallback.
+    private var lastFreeformCloseAt: Long = 0L
+
+    private fun attemptCloseFreeform(rect: Rect) {
+        try {
+            val now = System.currentTimeMillis()
+            if (now - lastFreeformCloseAt < 3000L) return
+            lastFreeformCloseAt = now
+            val wins = windows ?: return
+            val words = listOf(
+                "close", "minimi", "expand", "full screen", "fullscreen"
+            )
+            for (win in wins) {
+                val root = try {
+                    win.root
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                try {
+                    val stack = ArrayDeque<AccessibilityNodeInfo>()
+                    stack.add(root)
+                    var visited = 0
+                    while (stack.isNotEmpty() && visited++ < 300) {
+                        val node = stack.removeFirst()
+                        val label = (node.contentDescription?.toString() ?: "") +
+                            " " + (node.text?.toString() ?: "")
+                        val lower = label.lowercase()
+                        if (words.any { lower.contains(it) }) {
+                            val bounds = Rect()
+                            try {
+                                node.getBoundsInScreen(bounds)
+                            } catch (_: Exception) {
+                            }
+                            val cx = bounds.centerX()
+                            val cy = bounds.centerY()
+                            if (cx in (rect.left - 40)..(rect.right + 40) &&
+                                cy in (rect.top - 140)..(rect.top + 70)
+                            ) {
+                                Log.d(
+                                    "CalNyxAppLock",
+                                    "freeform frame tap label=$label bounds=$bounds"
+                                )
+                                if (node.performAction(
+                                        AccessibilityNodeInfo.ACTION_CLICK
+                                    )
+                                ) return
+                                try {
+                                    if (node.parent?.performAction(
+                                            AccessibilityNodeInfo.ACTION_CLICK
+                                        ) == true
+                                    ) return
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                        for (i in 0 until node.childCount) {
+                            try {
+                                node.getChild(i)?.let { stack.add(it) }
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                } finally {
+                    try {
+                        root.recycle()
+                    } catch (_: Exception) {
+                    }
+                }
             }
         } catch (_: Exception) {
         }
@@ -761,7 +1031,11 @@ class AppLockService : AccessibilityService() {
     // SAME package is throttled (1500ms) ONLY while its block is
     // still pending - after an abandon clears pending, a fresh tap
     // blocks at once, so the throttle can never leave a hole.
-    private fun blockLockedApp(pkg: String) {
+    private fun blockLockedApp(
+        pkg: String,
+        directDecoy: Boolean = false,
+        exitSplit: Boolean = false
+    ) {
         val now = System.currentTimeMillis()
         try {
             if (lastBlockPkg == pkg && now - lastBlockAt < 1500L &&
@@ -771,12 +1045,21 @@ class AppLockService : AccessibilityService() {
                 AppLockManager.getPending(this) == pkg
             ) {
                 // Re-block of the same app while its block is
-                // still pending: the locked window is STILL on
-                // screen (floating/mini window above the decoy).
-                // Push it away again - Home, black cover, decoy
-                // back to the front - instead of doing nothing.
+                // still pending. If the decoy is showing or the
+                // mini cover is up, the block is already doing
+                // its job - pushing Home + black overlay + decoy
+                // again every poll tick is the loop that made
+                // the phone unusable (2026-12-27 video). Only
+                // re-assert when the decoy never arrived, and
+                // at most once per 10s.
+                if (decoyShowing || miniCoverView != null) {
+                    lastBlockAt = now
+                    Log.d("CalNyxAppLock", "RE-BLOCK skipped pkg=$pkg (decoy/cover up)")
+                    return
+                }
+                if (now - lastBlockAt < 10000L) return
                 lastBlockAt = now
-                Log.d("CalNyxAppLock", "RE-BLOCK pkg=$pkg (window still visible)")
+                Log.d("CalNyxAppLock", "RE-BLOCK pkg=$pkg (decoy never arrived)")
                 showBlockOverlay()
                 try {
                     performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
@@ -802,6 +1085,27 @@ class AppLockService : AccessibilityService() {
         } catch (_: Exception) {
         }
         setLastForeground(packageName)
+        // Mini / split (2026-12-27): calculator directly, no
+        // black screen, no Home flash for freeform. Split needs
+        // one Home to leave split-screen or the calculator
+        // lands in the other half; still no black overlay.
+        if (directDecoy) {
+            launchDecoy()
+            return
+        }
+        if (exitSplit) {
+            try {
+                performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            } catch (_: Exception) {
+            }
+            blockHandler.postDelayed({
+                try {
+                    if (AppLockManager.getPending(this) == pkg) launchDecoy()
+                } catch (_: Exception) {
+                }
+            }, 350L)
+            return
+        }
         // FLASH FIX: cover the locked app at once, before the decoy
         // activity starts. NO_ANIMATION on the decoy intent also
         // removes the slide transition the locked app could peek
@@ -870,6 +1174,14 @@ class AppLockService : AccessibilityService() {
     private val pollRunnable = object : Runnable {
         override fun run() {
             try {
+                if (!AppLockManager.isEnabled(this@AppLockService)) {
+                    // Master turned off while a cover was up:
+                    // the scan below will not run, so take the
+                    // covers down here or they stay forever.
+                    hideMiniCover()
+                    hideRecentsCovers()
+                    hideBlockOverlay()
+                }
                 // Runs whenever App Lock is on, even with no
                 // locked apps: the self-guard (Settings pages
                 // that can kill App Lock) needs the poll too.
@@ -977,7 +1289,9 @@ class AppLockService : AccessibilityService() {
         // Packages with a real application window right now.
         // Split screen = locked app (mini) + another app here.
         val appWindowPkgs = mutableSetOf<String>()
+        val miniRects = mutableMapOf<String, Rect>()
         var sawRecents = false
+        var sawSplitDivider = false
         var sawInstaller = false
         var sawSettings = false
         try {
@@ -985,6 +1299,9 @@ class AppLockService : AccessibilityService() {
             val dm = resources.displayMetrics
             val rect = Rect()
             for (win in wins) {
+                if (win.type ==
+                    AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER
+                ) sawSplitDivider = true
                 val root = try {
                     win.root
                 } catch (_: Exception) {
@@ -1025,6 +1342,7 @@ class AppLockService : AccessibilityService() {
                             } catch (_: Exception) {
                             }
                         }
+                        if (mini) miniRects[p] = Rect(rect)
                         val prev = windowState[p]
                         windowState[p] = Pair(
                             mini || (prev?.first ?: false),
@@ -1057,6 +1375,8 @@ class AppLockService : AccessibilityService() {
             // session live), do not count this as a scan (the
             // throttle is untouched) and re-check shortly after,
             // in case a floating window appears as Recents closes.
+            hideMiniCover()
+            showRecentsCovers(findLockedRecentsCardBounds())
             Log.d("CalNyxAppLock", "SCAN skip: recents open pkgs=$pkgs")
             try {
                 onRecentsDetected("com.android.systemui")
@@ -1066,6 +1386,7 @@ class AppLockService : AccessibilityService() {
             return
         }
         lastWindowScanAt = now
+        hideRecentsCovers()
         // An uninstall dialog appearing may only fire a windows
         // change, not a state change - let the delayed scan below
         // look at it too.
@@ -1097,6 +1418,7 @@ class AppLockService : AccessibilityService() {
                 val miniOverOther = state != null && state.first &&
                     appWindowPkgs.any { it != p && it != packageName }
                 if (!miniOverOther) {
+                    if (miniCoverPkg == p) hideMiniCover()
                     Log.d("CalNyxAppLock", "SCAN skip locked pkg=$p (live session)")
                     continue
                 }
@@ -1106,10 +1428,48 @@ class AppLockService : AccessibilityService() {
                 } catch (_: Exception) {
                 }
             }
+            // Mini / floating / split: cover that window only
+            // and stop. No Home, no full black overlay, no decoy
+            // relaunch - that loop is what froze the phone.
+            // A merely short full-screen window (nav bar) is NOT
+            // coverable: both dimensions small (freeform), or a
+            // real second app window beside it (split).
+            val miniRect = miniRects[p]
+            val dm = resources.displayMetrics
+            val coverable = miniRect != null &&
+                ((miniRect.width() < dm.widthPixels * 0.95f &&
+                    miniRect.height() < dm.heightPixels * 0.95f) ||
+                    appWindowPkgs.any { it != p && it != packageName })
+            if (miniRect != null && coverable) {
+                Log.d("CalNyxAppLock", "SCAN mini pkg=$p rect=$miniRect split=$sawSplitDivider")
+                // The mini window floats ABOVE the calculator on
+                // ColorOS (video), so calculator alone does not
+                // hide it: plain cover over its bounds, try its
+                // frame close button, and open the calculator
+                // directly - once, no black screen, no loop.
+                showMiniCover(p, miniRect)
+                attemptCloseFreeform(miniRect)
+                if (pending != p) {
+                    blockLockedApp(
+                        p,
+                        directDecoy = !sawSplitDivider,
+                        exitSplit = sawSplitDivider
+                    )
+                } else if (!decoyShowing &&
+                    System.currentTimeMillis() - lastBlockAt > 3000L
+                ) {
+                    lastBlockAt = System.currentTimeMillis()
+                    launchDecoy()
+                }
+                return
+            }
+            hideMiniCover()
             Log.d("CalNyxAppLock", "SCAN found locked pkg=$p pkgs=$pkgs")
             blockLockedApp(p)
             return
         }
+        // No locked app window at all: any mini cover is stale.
+        hideMiniCover()
     }
 
     // Exact-text search (no prefix matching - a node reading
@@ -1917,7 +2277,7 @@ class AppLockService : AccessibilityService() {
             val prefs = getSharedPreferences("calnyx_applock_service", MODE_PRIVATE)
             if (prefs.getInt("service_code_version", 0) != SERVICE_CODE_VERSION) {
                 prefs.edit().putInt("service_code_version", SERVICE_CODE_VERSION).apply()
-                Toast.makeText(this, "App lock v10 active", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "App lock v11 active", Toast.LENGTH_SHORT).show()
             }
         } catch (_: Exception) {
         }
@@ -2286,6 +2646,8 @@ class AppLockService : AccessibilityService() {
         clipScope.cancel()
         decoyShowing = false
         hideBlockOverlay()
+        hideMiniCover()
+        hideRecentsCovers()
         try {
             blockHandler.removeCallbacksAndMessages(null)
             uninstallHandler.removeCallbacksAndMessages(null)

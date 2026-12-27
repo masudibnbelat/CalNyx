@@ -290,6 +290,10 @@ fun NormalCalculatorScreen(
         val rootDegree by viewModel.rootDegree.collectAsState()
         var showRootPicker by remember { mutableStateOf(false) }
         var customRootText by remember { mutableStateOf("") }
+        // Raw index of the nthroot( in the expression whose degree
+        // the picker is editing (tap the small degree in the
+        // expression). Null = picker sets the root key's degree.
+        var editingRootStart by remember { mutableStateOf<Int?>(null) }
         val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
         LaunchedEffect(pagerState.currentPage, pagerState.targetPage) {
             if (pagerState.currentPage == 0 || pagerState.targetPage == 0) {
@@ -371,10 +375,16 @@ fun NormalCalculatorScreen(
                 { onOpenBlackHoleSetupRef.value() }
         }
         val openRootPickerRef = rememberUpdatedState {
+                editingRootStart = null
                 customRootText = rootDegree.toString()
                 showRootPicker = true
         }
         val openRootPicker: () -> Unit = remember { { openRootPickerRef.value() } }
+        val editRootDegreeRef = rememberUpdatedState<(Int, Int) -> Unit>({ start, degree ->
+                editingRootStart = start
+                customRootText = degree.toString()
+                showRootPicker = true
+        })
         fun handleKeyLabel(label: String) {
                 if (label == "=" && BlackHolePrefs.matches(
                                 context,
@@ -709,6 +719,7 @@ Column(
                                                                                                         formattedFinal,
                                                                                                 fontSize =
                                                                                                         adaptiveFinalFontSize,
+                                                                                                lineHeight = (adaptiveFinalFontSize.value * 1.2f).sp, // DISPLAY CUT FIX: same karon, final answer-eo
                                                                                                 fontWeight =
                                                                                                         FontWeight
                                                                                                                 .Normal,
@@ -1075,6 +1086,7 @@ Column(
                                                                                                                         .text,
                                                                                                         fontSize =
                                                                                                                 adaptiveExpressionFontSize,
+                                                                                                                lineHeight = (adaptiveExpressionFontSize.value * 1.2f).sp, // DISPLAY CUT FIX: fontSize-er sathe lineHeight na dile default 24sp lineHeight-e boro digit-er niche kete jay
                                                                                                         fontWeight =
                                                                                                                 FontWeight
                                                                                                                         .Normal,
@@ -1114,6 +1126,31 @@ Column(
                                                                                                                                                                 ?: return@detectTapGestures
                                                                                                                                                 val fmt =
                                                                                                                                                         currentFormatted
+                                                                                                                                                // Tap the small degree + root sign (the 3 in
+                                                                                                                                                // 3-root) to edit THAT root's degree - the caret
+                                                                                                                                                // cannot go inside nthroot(n, so without this
+                                                                                                                                                // the degree in the expression was uneditable.
+                                                                                                                                                val rawExpr = currentExpression
+                                                                                                                                                var searchFrom = 0
+                                                                                                                                                while (true) {
+                                                                                                                                                        val rootStart = rawExpr.indexOf("nthroot(", searchFrom)
+                                                                                                                                                        if (rootStart < 0) break
+                                                                                                                                                        val comma = rawExpr.indexOf(',', rootStart)
+                                                                                                                                                        if (comma < 0) break
+                                                                                                                                                        val degree = rawExpr.substring(rootStart + 8, comma).toIntOrNull()
+                                                                                                                                                        if (degree != null) {
+                                                                                                                                                                val fmtStart = fmt.rawToFmt[rootStart]
+                                                                                                                                                                // degree digits + root sign; '(' stays a caret tap
+                                                                                                                                                                val fmtEnd = (fmtStart + superscriptNumber(degree).length + 1).coerceAtMost(fmt.text.length)
+                                                                                                                                                                val xStart = lr.getHorizontalPosition(fmtStart, true)
+                                                                                                                                                                val xEnd = lr.getHorizontalPosition(fmtEnd, true)
+                                                                                                                                                                if (offset.x in xStart..xEnd) {
+                                                                                                                                                                        editRootDegreeRef.value(rootStart, degree)
+                                                                                                                                                                        return@detectTapGestures
+                                                                                                                                                                }
+                                                                                                                                                        }
+                                                                                                                                                        searchFrom = comma + 1
+                                                                                                                                                }
                                                                                                                                                 selActive =
                                                                                                                                                         false
                                                                                                                                                 val fmtOffset =
@@ -1482,6 +1519,7 @@ drawRoundRect(
                                                                                                 result
                                                                                         ),
                                                                                 fontSize = previewFontSize,
+                                                                                lineHeight = (previewFontSize.value * 1.2f).sp, // DISPLAY CUT FIX: preview-teo
                                                                                 color =
                                                                                         // ERROR RED (2026-11-07): when
                                                                                         // "=" fails, result is "Error"
@@ -1922,18 +1960,33 @@ val keypadSection: @Composable () -> Unit = {
                         }
                         // NTH ROOT PICKER (V15): long-press √ key-e khole.
                         if (showRootPicker) {
+                                val pickerDegree = editingRootStart?.let { start ->
+                                        if (start in expression.indices && expression.startsWith("nthroot(", start)) {
+                                                val comma = expression.indexOf(',', start)
+                                                if (comma > start + 8) expression.substring(start + 8, comma).toIntOrNull() else null
+                                        } else null
+                                } ?: rootDegree
                                 RootDegreePickerDialog(
                                         minDim = minDim,
                                         screenW = screenW,
                                         screenH = screenH,
-                                        currentDegree = rootDegree,
+                                        currentDegree = pickerDegree,
                                         customText = customRootText,
                                         onCustomTextChange = { customRootText = it.filter { ch -> ch.isDigit() }.take(2) },
                                         onPick = { n ->
-                                                viewModel.setRootDegree(n)
+                                                val start = editingRootStart
+                                                if (start != null) {
+                                                        viewModel.replaceRootDegreeAt(start, n)
+                                                } else {
+                                                        viewModel.setRootDegree(n)
+                                                }
+                                                editingRootStart = null
                                                 showRootPicker = false
                                         },
-                                        onDismiss = { showRootPicker = false }
+                                        onDismiss = {
+                                                editingRootStart = null
+                                                showRootPicker = false
+                                        }
                                 )
                         }
 if (isLandscape) {
@@ -2507,7 +2560,7 @@ private fun RootDegreePickerDialog(
                                         )
                                 }
                                 Text(
-                                        text = "Tap a number, or type your own (2-99). Next time, tap the small number on the root key to change it.",
+                                        text = "Tap a number, or type your own (2-99). You can also tap the small degree in the expression to change that root.",
                                         fontSize = (minDim.value * 0.038f).sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                                 )

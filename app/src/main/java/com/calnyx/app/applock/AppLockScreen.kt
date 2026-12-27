@@ -552,6 +552,13 @@ fun AppLockScreen(
                                     checked = locked,
                                     onCheckedChange = { checked ->
                                         AppLockManager.setLocked(context, app.packageName, checked)
+                                        // Locking an app auto-turns the
+                                        // master switch on (manager does
+                                        // it); mirror it in the header
+                                        // state so it does not still
+                                        // read "Off" and the
+                                        // accessibility warning can show.
+                                        if (checked) isEnabled = true
                                         lockedSet = AppLockManager.getLockedPackages(context)
                                     },
                                     colors = switchColors
