@@ -76,7 +76,7 @@ if exist "%SDK%\platforms\android-37.2\android.jar" (
   echo Installing SDK platform 37.2 + build-tools. This can take a few minutes...
   set "SDKMANAGER=%SDK%\cmdline-tools\latest\bin\sdkmanager.bat"
   (for /L %%i in (1,1,30) do @echo y) | call "!SDKMANAGER!" --sdk_root="%SDK%" --licenses >nul
-  call "!SDKMANAGER!" --sdk_root="%SDK%" "platform-tools" "platforms;android-37.2" "build-tools;35.0.0"
+  call "!SDKMANAGER!" --sdk_root="%SDK%" "platform-tools" "platforms;android-37.2" "build-tools;36.0.0"
   if not exist "%SDK%\platforms\android-37.2\android.jar" (
     echo ERROR: SDK install did not finish. Run this file again.
     pause

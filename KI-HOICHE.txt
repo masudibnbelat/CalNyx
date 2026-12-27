@@ -1,0 +1,51 @@
+CalNyx v3.6.8 release fail — কী হয়েছে, কী ঠিক করা হয়েছে
+========================================================
+
+কী হয়েছে
+--------
+আপনার code-এ কোনো error হয়নি। Build app-এর code পর্যন্ত পৌঁছায়ইনি।
+সমস্যা তিনটা, সবই Android SDK নিয়ে:
+
+1. release.sh SDK হিসেবে নিয়েছিল /opt/android-sdk (Arch-এর package)।
+   ওই folder-এ আপনার লেখার অনুমতি নেই (read-only) — log-এ
+   "Probably the SDK is read-only" লাইনগুলো সেটাই বলছে।
+
+2. ওই SDK-র sdkmanager পুরনো (tools/bin/sdkmanager)। নতুন JDK-তে
+   ওটা চালুই হয় না: NoClassDefFoundError: javax/xml/bind।
+   তাই licence accept হয়নি, platform/build-tools install হয়নি।
+
+3. release.sh install করত build-tools 35.0.0, কিন্তু Gradle চায়
+   build-tools 36.0.0 আর platform android-37.2। Licence accept না
+   থাকায় Gradle ওগুলো নিজে install-ও করতে পারেনি।
+   ফল: প্রায় ৪ মিনিট পর BUILD FAILED, tag v3.6.8 মুছে গেছে।
+
+Commit cca2712 ("Release v3.6.8", ৫টা ফাইল) তৈরি হয়েছে, কিন্তু
+push/release হয়নি। একই v3.6.8 দিয়েই আবার চালানো যাবে।
+
+কী ঠিক করা হয়েছে (এই zip-এ)
+-----------------------------
+release.sh-এর SDK অংশ নতুন করে লেখা হয়েছে:
+
+- শুধু লেখা যায় এমন (writable) SDK-ই নেওয়া হবে, যেখানে নতুন
+  cmdline-tools আছে। /opt/android-sdk-এর মতো read-only SDK আর
+  পুরনো tools/bin/sdkmanager আর কখনো বাছা হবে না।
+- ~/Android/Sdk সবার আগে দেখা হবে। local.properties-এ পুরনো
+  /opt/android-sdk লেখা থাকলেও সেটা উপেক্ষা করে ঠিকটা বসবে।
+- ব্যবহারযোগ্য SDK কোথাও না থাকলে release.sh নিজেই একবার
+  cmdline-tools download করে ~/Android/Sdk-তে বসিয়ে নেবে।
+  আলাদা করে SDK install করার দরকার নেই।
+- build-tools 35-এর বদলে 36.0.0 install হবে (Gradle যেটা চায়)।
+- SDK install ব্যর্থ হলে commit/tag/build-এর আগেই থামবে —
+  ৪ মিনিট Gradle চালিয়ে তারপর fail হবে না।
+- setup-windows.bat-এও build-tools 36.0.0 করা হয়েছে।
+
+এখন কী করতে হবে
+----------------
+1. এই zip-টা project folder-এর উপর extract করুন (overwrite)।
+2. চালান: ./release.sh v3.6.8
+3. প্রথমবার cmdline-tools + platform 37.2 + build-tools 36
+   download হবে, সময় লাগবে। পরের release-গুলোতে আর লাগবে না।
+
+এই zip বিল্ড করে যাচাই করা হয়নি (unverified) — release.sh-এর
+bash syntax check করা হয়েছে, SDK বাছার logic আলাদা করে test
+করা হয়েছে।

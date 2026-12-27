@@ -150,41 +150,85 @@ Install it from https://cli.github.com then run: gh auth login"
 gh auth status >/dev/null 2>&1 || die "GitHub CLI is not logged in. Run: gh auth login"
 
 # ---------- preflight: Android SDK ----------
+# SDK FIX (2026-12-27): /opt/android-sdk from the Arch package is
+# read-only for the user and its old tools/bin/sdkmanager crashes
+# on modern JDKs (NoClassDefFoundError javax/xml/bind), so the
+# licences were never accepted and the build died after ~4 min.
+# Now: only a WRITABLE SDK with the modern cmdline-tools (or the
+# needed packages already installed) counts; otherwise the
+# cmdline-tools are downloaded once into ~/Android/Sdk and used
+# from there. Build-tools is 36.0.0 - that is what Gradle asked
+# for in the failed log, not 35.0.0.
+sdk_usable() {
+    [ -n "$1" ] && [ -d "$1" ] && [ -w "$1" ] || return 1
+    [ -f "$1/cmdline-tools/latest/bin/sdkmanager" ] && return 0
+    [ -f "$1/cmdline-tools/latest/bin/sdkmanager.bat" ] && return 0
+    [ -d "$1/platforms/android-37.2" ] && \
+        [ -d "$1/build-tools/36.0.0" ] && \
+        [ -f "$1/licenses/android-sdk-license" ]
+}
+
 SDK_DIR=""
-if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then
-    SDK_DIR="$ANDROID_HOME"
-elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT" ]; then
-    SDK_DIR="$ANDROID_SDK_ROOT"
-elif [ -f local.properties ]; then
-    SDK_DIR="$(sed -n 's/^sdk\.dir=//p' local.properties | head -n 1 | sed 's/\\:/:/g; s/\\\\/\//g')"
-    [ -d "$SDK_DIR" ] || SDK_DIR=""
+LOCAL_SDK=""
+if [ -f local.properties ]; then
+    LOCAL_SDK="$(sed -n 's/^sdk\.dir=//p' local.properties | head -n 1 | sed 's/\\:/:/g; s/\\\\/\//g')"
 fi
-if [ -z "$SDK_DIR" ]; then
-    # Windows Git Bash: LOCALAPPDATA is the reliable SDK parent
-    # (the Windows username may contain spaces, so never guess it).
-    if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null 2>&1; then
-        CANDIDATE="$(cygpath -u "$LOCALAPPDATA")/Android/Sdk"
-        [ -d "$CANDIDATE" ] && SDK_DIR="$CANDIDATE"
+WIN_SDK=""
+if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null 2>&1; then
+    WIN_SDK="$(cygpath -u "$LOCALAPPDATA")/Android/Sdk"
+fi
+for CANDIDATE in \
+    "$HOME/Android/Sdk" \
+    "${ANDROID_HOME:-}" \
+    "${ANDROID_SDK_ROOT:-}" \
+    "$LOCAL_SDK" \
+    "$WIN_SDK" \
+    "$HOME/Library/Android/sdk" \
+    "/opt/android-sdk" \
+    "/usr/lib/android-sdk" \
+    "/c/Users/${USER:-}/AppData/Local/Android/Sdk"; do
+    if sdk_usable "$CANDIDATE"; then SDK_DIR="$CANDIDATE"; break; fi
+done
+
+if [ -z "$SDK_DIR" ] && ! command -v cygpath >/dev/null 2>&1; then
+    # No usable SDK (missing, read-only, or only the old crashing
+    # tools/bin/sdkmanager): bootstrap cmdline-tools into the
+    # home SDK once. release.sh then installs the platform and
+    # build-tools below, so this is the whole SDK setup.
+    SDK_DIR="$HOME/Android/Sdk"
+    say "No usable Android SDK found - downloading cmdline-tools into $SDK_DIR (one time)..."
+    mkdir -p "$SDK_DIR/cmdline-tools"
+    TOOLS_ZIP="$(mktemp -t android-cmdline-tools.XXXXXX.zip)"
+    TOOLS_DIR="$(mktemp -d -t android-cmdline-tools.XXXXXX)"
+    TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --progress-bar -o "$TOOLS_ZIP" "$TOOLS_URL" \
+            || die "Could not download Android cmdline-tools from $TOOLS_URL"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -O "$TOOLS_ZIP" "$TOOLS_URL" \
+            || die "Could not download Android cmdline-tools from $TOOLS_URL"
+    else
+        die "Need curl or wget to download the Android SDK cmdline-tools."
     fi
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q -o "$TOOLS_ZIP" -d "$TOOLS_DIR" \
+            || die "Could not unzip the Android cmdline-tools."
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -m zipfile -e "$TOOLS_ZIP" "$TOOLS_DIR" \
+            || die "Could not unzip the Android cmdline-tools."
+    else
+        die "Need unzip or python3 to unpack the Android SDK cmdline-tools."
+    fi
+    rm -rf "$SDK_DIR/cmdline-tools/latest"
+    mv "$TOOLS_DIR/cmdline-tools" "$SDK_DIR/cmdline-tools/latest" \
+        || die "Android cmdline-tools download had an unexpected layout."
+    rm -rf "$TOOLS_DIR" "$TOOLS_ZIP"
 fi
-if [ -z "$SDK_DIR" ]; then
-    for CANDIDATE in \
-        "$HOME/Android/Sdk" \
-        "$HOME/Library/Android/sdk" \
-        "/opt/android-sdk" \
-        "/usr/lib/android-sdk" \
-        "/c/Users/${USER:-}/AppData/Local/Android/Sdk"; do
-        if [ -d "$CANDIDATE" ]; then SDK_DIR="$CANDIDATE"; break; fi
-    done
-fi
-[ -n "$SDK_DIR" ] || die "Android SDK not found.
+[ -n "$SDK_DIR" ] && sdk_usable "$SDK_DIR" || die "Android SDK not found or not usable.
 Windows: double-click setup-windows.bat in this folder (installs
-JDK 17, GitHub CLI and the SDK), then re-run ./release.sh
-Otherwise install it (Android Studio > SDK Manager, platform 37.2),
-then either set ANDROID_HOME or create local.properties with:
-sdk.dir=/path/to/Android/Sdk"
+JDK 17, GitHub CLI and the SDK), then re-run ./release.sh"
 # Gradle (Java) on Windows cannot parse a sdk.dir with single
-# backslashes (C:\Users\... -> "filename syntax is incorrect"),
+# backslashes (C:\\Users\\... -> "filename syntax is incorrect"),
 # so always (re)write sdk.dir with forward slashes. This also
 # repairs a broken local.properties left by an older run.
 if command -v cygpath >/dev/null 2>&1; then
@@ -200,36 +244,35 @@ printf 'sdk.dir=%s\n' "$SDK_DIR" >> local.properties
 echo "local.properties sdk.dir=$SDK_DIR (gitignored)"
 
 # Accept SDK licences and install the platform/build-tools this
-# project needs, if they are missing. Without this the build dies
-# with "licences have not been accepted" (build-tools;34.0.0).
+# project needs, if they are missing. Only the modern
+# cmdline-tools sdkmanager is used - the old tools/bin one
+# crashes on modern JDKs and must never be picked again.
 SDKMANAGER=""
 for CANDIDATE in \
     "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager.bat" \
-    "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
-    "$SDK_DIR/tools/bin/sdkmanager.bat" \
-    "$SDK_DIR/tools/bin/sdkmanager"; do
+    "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"; do
     if [ -f "$CANDIDATE" ]; then SDKMANAGER="$CANDIDATE"; break; fi
 done
-if [ -z "$SDKMANAGER" ] && command -v sdkmanager >/dev/null 2>&1; then
-    SDKMANAGER="$(command -v sdkmanager)"
-fi
-if [ ! -d "$SDK_DIR/build-tools/35.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-37.2" ] || [ ! -f "$SDK_DIR/licenses/android-sdk-license" ]; then
-    if [ -n "$SDKMANAGER" ]; then
-        say "Accepting Android SDK licences + installing platform 37.2 / build-tools 35 (one time)..."
-        if [[ "$SDKMANAGER" == *.bat ]] && command -v cygpath >/dev/null 2>&1; then
-            WIN_SDKMANAGER="$(cygpath -w "$SDKMANAGER")"
-            WIN_SDK="$(cygpath -w "$SDK_DIR")"
-            yes | cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" --licenses" >/dev/null 2>&1 || true
-            cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" \"platform-tools\" \"platforms;android-37.2\" \"build-tools;35.0.0\"" \
-                || warn "SDK package install reported a problem - the build below will show if it matters."
-        else
-            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-37.2" "build-tools;35.0.0" \
-                || warn "SDK package install reported a problem - the build below will show if it matters."
-        fi
+if [ ! -d "$SDK_DIR/build-tools/36.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-37.2" ] || [ ! -f "$SDK_DIR/licenses/android-sdk-license" ]; then
+    [ -n "$SDKMANAGER" ] || die "sdkmanager not found in $SDK_DIR/cmdline-tools/latest - cannot install platform 37.2 / build-tools 36."
+    say "Accepting Android SDK licences + installing platform 37.2 / build-tools 36 (one time)..."
+    if [[ "$SDKMANAGER" == *.bat ]] && command -v cygpath >/dev/null 2>&1; then
+        WIN_SDKMANAGER="$(cygpath -w "$SDKMANAGER")"
+        WIN_SDK="$(cygpath -w "$SDK_DIR")"
+        yes | cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" --licenses" >/dev/null 2>&1 || true
+        cmd //c "\"$WIN_SDKMANAGER\" --sdk_root=\"$WIN_SDK\" \"platform-tools\" \"platforms;android-37.2\" \"build-tools;36.0.0\"" \
+            || die "SDK package install failed - see the sdkmanager output above."
     else
-        warn "sdkmanager not found in $SDK_DIR - if the build fails on SDK licences, double-click setup-windows.bat in this folder, then re-run ./release.sh"
+        yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+        "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-37.2" "build-tools;36.0.0" \
+            || die "SDK package install failed - see the sdkmanager output above."
     fi
+    # Fail HERE, before commit/tag/build, if anything is still
+    # missing - not 4 minutes into Gradle.
+    [ -d "$SDK_DIR/build-tools/36.0.0" ] && \
+        [ -d "$SDK_DIR/platforms/android-37.2" ] && \
+        [ -f "$SDK_DIR/licenses/android-sdk-license" ] \
+        || die "SDK still incomplete in $SDK_DIR (need platforms/android-37.2, build-tools/36.0.0 and accepted licences)."
 fi
 
 # ---------- preflight: Gradle ----------
