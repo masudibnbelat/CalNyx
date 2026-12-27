@@ -603,7 +603,7 @@ class AppLockService : AccessibilityService() {
     // FIX3: bump this on every service-code delivery. The first
     // connect of a new version shows one "App lock vN active"
     // toast, so the user can see the new code is really running.
-    private val SERVICE_CODE_VERSION = 17
+    private val SERVICE_CODE_VERSION = 19
 
     // Optimize (2026-12-27): debug logging off in release -
     // the poll scan logged every 1.2s tick.
@@ -889,6 +889,23 @@ class AppLockService : AccessibilityService() {
     // window count, never buttons inside the locked app.
     // Throttled; the plain mini cover is the fallback.
     private var lastFreeformCloseAt: Long = 0L
+
+    private fun tapFreeformClose(rect: Rect) {
+        try {
+            val x = (rect.right - 36).toFloat()
+            val y = (rect.top + 36).toFloat()
+            val path = Path()
+            path.moveTo(x, y)
+            val desc = GestureDescription.Builder()
+                .addStroke(
+                    GestureDescription.StrokeDescription(path, 0L, 60L)
+                )
+                .build()
+            dispatchGesture(desc, null, null)
+            logd("freeform close tap x=$x y=$y rect=$rect")
+        } catch (_: Exception) {
+        }
+    }
 
     private fun attemptCloseFreeform(rect: Rect) {
         try {
@@ -1333,7 +1350,10 @@ class AppLockService : AccessibilityService() {
                     // the text search; event scans skip it.
                     if (searchRecentsText && !sawRecents &&
                         p == "com.android.systemui" &&
-                        hasExactText(root, "Close all")
+                        (hasExactText(root, "Close all") ||
+                            hasExactText(root, "Tanca-ho tot") ||
+                            hasExactText(root, "সব বন্ধ করুন") ||
+                            hasExactText(root, "Clear all"))
                     ) sawRecents = true
                     if (p != null) {
                         pkgs.add(p)
@@ -1474,6 +1494,7 @@ class AppLockService : AccessibilityService() {
                 // below until the mini window is gone.
                 hideMiniCover()
                 attemptCloseFreeform(miniRect)
+                tapFreeformClose(miniRect)
                 if (pending != p) {
                     blockLockedApp(
                         p,
@@ -1506,7 +1527,10 @@ class AppLockService : AccessibilityService() {
                     lastBlockAt = System.currentTimeMillis()
                     logd("SCAN mini retry dismiss+decoy pkg=$p")
                     attemptCloseFreeform(miniRect)
-                    launchDecoy(clearTask = true)
+                    tapFreeformClose(miniRect)
+                    if (packageName !in appWindowPkgs) {
+                        launchDecoy(clearTask = true)
+                    }
                 }
                 return
             }
@@ -2334,7 +2358,7 @@ class AppLockService : AccessibilityService() {
             val prefs = getSharedPreferences("calnyx_applock_service", MODE_PRIVATE)
             if (prefs.getInt("service_code_version", 0) != SERVICE_CODE_VERSION) {
                 prefs.edit().putInt("service_code_version", SERVICE_CODE_VERSION).apply()
-                Toast.makeText(this, "App lock v17 active", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "App lock v19 active", Toast.LENGTH_SHORT).show()
             }
         } catch (_: Exception) {
         }

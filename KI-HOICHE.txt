@@ -82,3 +82,18 @@ v3.7.8 — সবগুলো:
   আলাদা engine বের না করে test লেখা যাবে না — বড় refactor,
   আলাদা round-এ করা উচিত
 Service v17, release: ./release-ci.sh v3.7.8 (unverified)
+
+v3.7.9 — mini window calculator-এর উপর থেকে যাচ্ছিল:
+ColorOS mini frame-এর X button-এ কোনো label নেই, তাই label
+খুঁজে close করা যাচ্ছিল না। এখন frame-এর উপরের ডান কোণে
+(X-এর জায়গায়) accessibility gesture tap যাবে। এর জন্য
+accessibility config-এ canPerformGestures যোগ হয়েছে —
+install-এর পর accessibility একবার off/on করতেই হবে।
+Calculator সামনে থাকলে আর relaunch হবে না, কালো flash বন্ধ।
+Service v18, release: ./release-ci.sh v3.7.9 (unverified)
+
+v3.7.10 — Recents card দেখা যাচ্ছিল:
+ফোনের ভাষায় Recents-এর "Close all" বাটন "Tanca-ho tot",
+English check-এ Recents ধরা পড়ছিল না, তাই blur cover বসেনি।
+এখন Catalan/বাংলা/Clear all variant-ও ধরা হবে।
+Service v19, release: ./release-ci.sh v3.7.10 (unverified)
